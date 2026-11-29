@@ -5,8 +5,8 @@ import "core:strings"
 import rl "vendor:raylib"
 
 LEVEL_CHECKPOINTS :: [6][3]f32{
-	{2240, 4260, 0},
-	{0, 0, 0},
+	{2240, 4260, 6800},
+	{2100, 4350, 6500},
 	{1500, 3600, 5580},
 	{1500, 4200, 6300},
 	{1500, 4400, 6600},
@@ -128,8 +128,14 @@ respawn_at_checkpoint :: proc(game: ^Game_State) {
 
 set_player_at_checkpoint :: proc(game: ^Game_State, health: int) {
 	player := &game.player
-	player.position.x = game.level_run.checkpoint_x
-	player.position.y = level_support_y_for_level(game.active_level, player.position.x) - player.radius
+	if game.level_run.in_optional_room {
+		player.position = {150, level_ground_y()-player.radius}
+		game.camera.target.x = OPTIONAL_ROOM_WIDTH/2
+	} else {
+		player.position.x = game.level_run.checkpoint_x
+		player.position.y = level_support_y_for_level(game.active_level, player.position.x) - player.radius
+		game.camera.target.x = player.position.x
+	}
 	player.velocity_y = 0
 	player.coyote_timer = 0
 	player.jump_buffer_timer = 0
@@ -149,7 +155,6 @@ set_player_at_checkpoint :: proc(game: ^Game_State, health: int) {
 	player.last_hit_enemy = -1
 	player.last_hit_damage = 0
 	player.invulnerability_time = 1.8
-	game.camera.target.x = player.position.x
 	for i in 0..<MAX_ENEMY_PROJECTILES {
 		game.level_run.projectiles[i].active = false
 	}

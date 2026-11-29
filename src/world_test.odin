@@ -527,6 +527,8 @@ test_halls_have_three_floors_and_open_books :: proc(t: ^testing.T) {
             	testing.expect_value(t, ROOM_COUNT, 4)
             	testing.expect_value(t, len(world.books), 6)
             	testing.expect_value(t, len(LEVELS), 6)
+            	testing.expect_value(t, LEVELS[0].theme, Level_Theme.CORRIDOR)
+            	testing.expect_value(t, LEVELS[1].theme, Level_Theme.DESERT_RUINS)
             	testing.expect_value(t, world.rooms[1].name, "Fiction and Literature")
             	testing.expect_value(t, world.rooms[2].name, "History and Geography")
             	testing.expect_value(t, world.rooms[3].name, "Science and Nature")
@@ -541,9 +543,25 @@ test_halls_have_three_floors_and_open_books :: proc(t: ^testing.T) {
             }
 
             @(test)
+            test_first_hall_levels_have_extended_routes_and_passages :: proc(t: ^testing.T) {
+            	testing.expect_value(t, LEVELS[0].bounds.width, 8500.0)
+            	testing.expect_value(t, LEVELS[1].bounds.width, 7200.0)
+            	testing.expect_value(t, level_platform_count(0), 22)
+            	testing.expect_value(t, level_platform_count(1), 18)
+            	testing.expect(t, !level_has_ground_at(0, 5100))
+            	testing.expect(t, !level_has_ground_at(1, 3200))
+            	testing.expect(t, level_has_lower_passage(0, 3300))
+            	testing.expect(t, level_has_lower_passage(0, 6800))
+            	testing.expect(t, level_has_lower_passage(1, 3200))
+            	testing.expect(t, level_has_lower_passage(1, 5000))
+            	testing.expect_value(t, LEVEL_CHECKPOINTS[0][2], 6800.0)
+            	testing.expect_value(t, LEVEL_CHECKPOINTS[1][2], 6500.0)
+            }
+
+            @(test)
             test_new_level_platforms_and_ground_gaps_are_in_bounds :: proc(t: ^testing.T) {
             	for level_id in 2..<6 {
-            		testing.expect_value(t, level_platform_count(level_id), 16)
+            		testing.expect_value(t, level_platform_count(level_id), 18)
             		testing.expect_value(t, level_support_y_for_level(level_id, 100), level_ground_y())
             		testing.expect(t, LEVELS[level_id].bounds.width >= 7200)
             	}
@@ -553,6 +571,46 @@ test_halls_have_three_floors_and_open_books :: proc(t: ^testing.T) {
             	testing.expect(t, !level_has_ground_at(5, 1900))
             	testing.expect_value(t, level_support_y_for_level(2, 1500), 390.0)
             	testing.expect_value(t, level_support_y_for_level(4, 1550), 350.0)
+            	testing.expect(t, level_has_lower_passage(2, 3300))
+            	testing.expect_value(t, level_support_y_for_level(2, 3300), 680.0)
+            	testing.expect(t, !level_has_lower_passage(2, 1800))
+            }
+
+            @(test)
+            test_optional_guardian_room_round_trip :: proc(t: ^testing.T) {
+            	game := Game_State{
+            		active_level = 2,
+            		player = Player{
+            			position = {2920, level_ground_y()-13},
+            			radius = 13,
+            			health = 40,
+            			max_health = 100,
+            			last_hit_enemy = -1,
+            			grounded = true,
+            		},
+            		creature_catalog = load_creature_catalog(),
+            	}
+
+            	testing.expect_value(t, is_near_optional_room_entrance(&game), true)
+            	enter_optional_room(&game)
+            	testing.expect_value(t, game.level_run.in_optional_room, true)
+            	testing.expect_value(t, game.level_run.enemy_count, 1)
+            	testing.expect_value(t, game.level_run.enemies[0].health, OPTIONAL_ROOM_BOSS_HEALTH)
+            	testing.expect_value(t, play_area_width(&game), OPTIONAL_ROOM_WIDTH)
+
+            	for hit in 0..<OPTIONAL_ROOM_BOSS_HEALTH {
+            		testing.expect_value(t, damage_enemy(&game, 0, hit, 0), true)
+            	}
+            	complete_optional_room_if_defeated(&game)
+            	testing.expect_value(t, game.level_run.optional_room_cleared, true)
+            	testing.expect_value(t, game.player.health, 60)
+
+            	leave_optional_room(&game)
+            	testing.expect_value(t, game.level_run.in_optional_room, false)
+            	testing.expect_value(t, game.player.position.x, 2920.0)
+            	testing.expect_value(t, game.level_run.enemy_count, 0)
+            	enter_optional_room(&game)
+            	testing.expect_value(t, game.level_run.enemy_count, 0)
             }
         }
 

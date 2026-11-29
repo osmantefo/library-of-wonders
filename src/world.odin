@@ -43,13 +43,13 @@ World :: struct {
 }
 
 HALL_BOOK_TITLES :: [HALL_COUNT][BOOKS_PER_HALL]string{
-    {"The Clockwork Orchard", "The Drowned Kingdom"},
+    {"The Clockwork Orchard", "The Buried Kingdom"},
     {"Atlas of Empires", "The Cartographer's Chronicle"},
     {"Field Guide to Impossible Beasts", "The Greenhouse at World's End"},
 }
 
 HALL_BOOK_DESCRIPTIONS :: [HALL_COUNT][BOOKS_PER_HALL]string{
-    {"Explore a garden of brass trees and broken timepieces.", "Find the lost route through a sunken royal library."},
+    {"Explore a garden of brass trees and broken timepieces.", "Cross sun-baked ruins and descend into a kingdom hidden beneath the sands."},
     {"Trace the rise and fall of kingdoms lost to time.", "Follow the maps drawn by a restless royal historian."},
     {"Meet creatures found only in unfinished stories.", "Discover a garden growing beyond the edge of the world."},
 }

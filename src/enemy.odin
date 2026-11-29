@@ -54,6 +54,9 @@ Level_Run :: struct {
 	checkpoint_index: int,
 	finished:         bool,
 	relic_collected:  bool,
+	in_optional_room: bool,
+	optional_room_cleared: bool,
+	optional_room_return_position: rl.Vector2,
 }
 
 LEVEL_ENEMY_TYPES :: [MAX_LEVEL_ENEMIES]Creature_Type{
@@ -128,7 +131,7 @@ update_enemies :: proc(game: ^Game_State, dt: f32) {
 		}
 		enemy.knockback_x = approach_zero(enemy.knockback_x, 700 * dt)
 		update_enemy_ai(game, i, dt, visible)
-		enemy.position.x = clamp_f32(enemy.position.x, 48, LEVELS[game.active_level].bounds.width - 48)
+		enemy.position.x = clamp_f32(enemy.position.x, 48, play_area_width(game) - 48)
 		update_enemy_vertical_motion(enemy, config, dt, game.active_level)
 	}
 
@@ -147,7 +150,8 @@ update_enemies :: proc(game: ^Game_State, dt: f32) {
 		enemy.velocity_y += 1700 * dt
 		enemy.position.y += enemy.velocity_y * dt
 		ground_y := level_ground_y()
-		if enemy.position.y + config.collision_height / 2 >= ground_y {
+		if level_has_ground_at(level_id, enemy.position.x) &&
+		   enemy.position.y + config.collision_height / 2 >= ground_y {
 			enemy.position.y = ground_y - config.collision_height / 2
 			enemy.velocity_y = 0
 			enemy.grounded = true
@@ -171,6 +175,13 @@ update_enemies :: proc(game: ^Game_State, dt: f32) {
 				enemy.grounded = true
 				return
 			}
+		}
+		if enemy.position.y > f32(WINDOW_HEIGHT+140) {
+			enemy.position.x = enemy.home_x
+			enemy.position.y = enemy.support_y-config.collision_height/2
+			enemy.velocity_y = 0
+			enemy.grounded = true
+			return
 		}
 		enemy.grounded = false
 	}
@@ -232,7 +243,7 @@ update_enemy_projectiles :: proc(game: ^Game_State, dt: f32) {
 		projectile.age += dt
 		if projectile.age >= 6 ||
 		   projectile.position.x < 0 ||
-		   projectile.position.x > LEVELS[game.active_level].bounds.width ||
+		   projectile.position.x > play_area_width(game) ||
 		   projectile.position.y > level_ground_y() + 60 {
 			projectile.active = false
 			run.projectile_count -= 1
