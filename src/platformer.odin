@@ -63,7 +63,7 @@ update_platformer_player :: proc(game: ^Game_State, dt: f32) {
 			player.action = .NONE
 			player.action_time = 0
 		}
-		player.position.x = clamp_f32(player.position.x, player.radius, LEVELS[game.active_level].bounds.width-player.radius)
+		player.position.x = clamp_f32(player.position.x, player.radius, play_area_width(game)-player.radius)
 		update_player_attack(game)
 		return
 	}
@@ -115,13 +115,13 @@ update_platformer_player :: proc(game: ^Game_State, dt: f32) {
 	player.grounded = false
 	player.velocity_y += player.config.gravity*dt
 	player.position.y += player.velocity_y*dt
-	ground_center := level_ground_y()-player.radius
+	ground_center := level_ground_y_for_level(game.active_level)-player.radius
 	if level_has_ground_at(game.active_level, player.position.x) && player.position.y >= ground_center {
 		player.position.y = ground_center
 		player.velocity_y = 0
 		player.grounded = true
 	} else {
-		resolve_player_platform_landing_for_level(player, previous_y, game.active_level)
+		resolve_player_platform_landing_for_game(player, previous_y, game)
 		if player.position.y > f32(WINDOW_HEIGHT+140) {
 			respawn_at_checkpoint(game)
 			return
@@ -167,7 +167,7 @@ update_platformer_player :: proc(game: ^Game_State, dt: f32) {
 		player.is_attacking = true
 	}
 
-	player.position.x = clamp_f32(player.position.x, player.radius, LEVELS[game.active_level].bounds.width-player.radius)
+	player.position.x = clamp_f32(player.position.x, player.radius, play_area_width(game)-player.radius)
 	update_player_attack(game)
 }
 

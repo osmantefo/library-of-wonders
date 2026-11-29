@@ -149,7 +149,7 @@ update_enemies :: proc(game: ^Game_State, dt: f32) {
 		previous_y := enemy.position.y
 		enemy.velocity_y += 1700 * dt
 		enemy.position.y += enemy.velocity_y * dt
-		ground_y := level_ground_y()
+		ground_y := level_ground_y_for_level(level_id)
 		if level_has_ground_at(level_id, enemy.position.x) &&
 		   enemy.position.y + config.collision_height / 2 >= ground_y {
 			enemy.position.y = ground_y - config.collision_height / 2
@@ -244,7 +244,7 @@ update_enemy_projectiles :: proc(game: ^Game_State, dt: f32) {
 		if projectile.age >= 6 ||
 		   projectile.position.x < 0 ||
 		   projectile.position.x > play_area_width(game) ||
-		   projectile.position.y > level_ground_y() + 60 {
+		   projectile.position.y > level_ground_y_for_level(game.active_level) + 60 {
 			projectile.active = false
 			run.projectile_count -= 1
 			continue

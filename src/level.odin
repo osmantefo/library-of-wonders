@@ -34,11 +34,11 @@ Level_Theme :: enum {
 
 LEVELS := []Level_Data{
     {name = "The Clockwork Orchard", description = "Explore the old corridor, its buried passages, and a sealed guardian chamber.", spawn = {120, 0}, bounds = {0, 0, 8500, 720}, theme = .CORRIDOR},
-    {name = "The Buried Kingdom", description = "Cross sun-baked ruins and descend into a kingdom hidden beneath the sands.", spawn = {120, 0}, bounds = {0, 0, 7200, 720}, theme = .DESERT_RUINS},
-    {name = "Atlas of Empires", description = "Trace the rise and fall of kingdoms lost to time.", spawn = {120, 0}, bounds = {0, 0, 7200, 720}, theme = .RUINS},
-    {name = "The Cartographer's Chronicle", description = "Chart a route through the forgotten desert ruins.", spawn = {120, 0}, bounds = {0, 0, 7800, 720}, theme = .RUINS},
-    {name = "Field Guide to Impossible Beasts", description = "Explore a vast cave system hidden beneath the archive.", spawn = {120, 0}, bounds = {0, 0, 8200, 720}, theme = .CAVES},
-    {name = "The Greenhouse at World's End", description = "Find the overgrown grotto beyond the known world.", spawn = {120, 0}, bounds = {0, 0, 8800, 720}, theme = .CAVES},
+    {name = "The Buried Kingdom", description = "Cross high sandstone galleries and explore long passages beneath the dunes.", spawn = {120, 0}, bounds = {0, 0, 7200, 720}, theme = .DESERT_RUINS},
+    {name = "Atlas of Empires", description = "Climb forgotten galleries and uncover a buried route through the empire.", spawn = {120, 0}, bounds = {0, 0, 7600, 720}, theme = .RUINS},
+    {name = "The Cartographer's Chronicle", description = "Follow broken map galleries above deep ruins and branching catacombs.", spawn = {120, 0}, bounds = {0, 0, 8400, 720}, theme = .RUINS},
+    {name = "Field Guide to Impossible Beasts", description = "Explore an underground cavern with high ledges and drowned passages.", spawn = {780, 0}, bounds = {0, 0, 9000, 720}, theme = .CAVES},
+    {name = "The Greenhouse at World's End", description = "Search a vast grotto across layered ledges and deep water-cut passages.", spawn = {780, 0}, bounds = {0, 0, 9600, 720}, theme = .CAVES},
 }
 
 OPTIONAL_ROOM_ENTRANCES :: [6]f32{5700, 3540, 2920, 3240, 3420, 3650}
@@ -76,7 +76,7 @@ update_level :: proc(game: ^Game_State, dt: f32) {
 	    camera_target_x = clamp_f32(game.player.position.x, camera_half_width, area_width - camera_half_width)
 	}
 	game.camera.target.x += (camera_target_x - game.camera.target.x) * min_f32(1, dt * 7)
-	game.camera.target.y = WINDOW_HEIGHT / 2.0
+	game.camera.target.y = level_camera_target_y(game.active_level)
 	if game.active_level == 0 && !game.level_run.relic_collected {
 	    relic_position := rl.Vector2{3160, LEVEL_PLATFORMS[1].bounds.y - 38}
 	    if distance_squared(game.player.position, relic_position) <= 46 * 46 {
@@ -130,7 +130,8 @@ enter_optional_room :: proc(game: ^Game_State) {
 	for i in 0..<MAX_ENEMY_PROJECTILES {
 		game.level_run.projectiles[i].active = false
 	}
-	game.player.position = {150, level_ground_y()-game.player.radius}
+	ground_y := level_ground_y_for_level(game.active_level)
+	game.player.position = {150, ground_y-game.player.radius}
 	game.player.velocity_y = 0
 	game.player.grounded = true
 	game.player.is_attacking = false
@@ -146,8 +147,8 @@ enter_optional_room :: proc(game: ^Game_State) {
 		game.level_run.enemy_count = 1
 		game.level_run.enemies[0] = Enemy{
 			type_id = .SKELETON,
-			position = {940, level_ground_y()-config.collision_height/2},
-			support_y = level_ground_y(),
+			position = {940, level_ground_y_for_level(game.active_level)-config.collision_height/2},
+			support_y = level_ground_y_for_level(game.active_level),
 			home_x = 940,
 			patrol_target = 720,
 			health = OPTIONAL_ROOM_BOSS_HEALTH,
@@ -183,9 +184,9 @@ render_level :: proc(game: ^Game_State) {
 
     rl.BeginMode2D(game.camera)
     view_height := f32(WINDOW_HEIGHT) / game.camera.zoom
-    view_y := (f32(WINDOW_HEIGHT) - view_height) / 2
+    view_y := game.camera.target.y - view_height/2
     view_bottom := view_y + view_height
-    ground_y := level_ground_y()
+    ground_y := level_ground_y_for_level(game.active_level)
 	if game.level_run.in_optional_room {
 		render_optional_room_background(game, level, view_y, view_height)
 		render_level_ground(game.active_level, OPTIONAL_ROOM_WIDTH, ground_y, view_bottom)
@@ -414,7 +415,7 @@ render_optional_room_boss_hud :: proc(game: ^Game_State) {
     		}
     		source := rl.Rectangle{16, 16, 280, 168}
     		rl.DrawTexturePro(game.assets.cave_props1, source,
-    			rl.Rectangle{x, level_ground_y()-105, 175, 105}, {0, 0}, 0, rl.WHITE)
+    			rl.Rectangle{x, level_ground_y_for_level(game.active_level)-105, 175, 105}, {0, 0}, 0, rl.WHITE)
     	}
     	for i in 0..<4 {
     		x := f32(1700+i*1960)
@@ -422,7 +423,7 @@ render_optional_room_boss_hud :: proc(game: ^Game_State) {
     			continue
     		}
     		rl.DrawTexturePro(game.assets.cave_props2, rl.Rectangle{436, 744, 556, 264},
-    			rl.Rectangle{x, level_ground_y()-90, 190, 90}, {0, 0}, 0, rl.WHITE)
+    			rl.Rectangle{x, level_ground_y_for_level(game.active_level)-90, 190, 90}, {0, 0}, 0, rl.WHITE)
     	}
     }
 
@@ -445,12 +446,15 @@ render_optional_room_boss_hud :: proc(game: ^Game_State) {
 				if level_has_lower_passage(level_id, x+12) {
 					tunnel_color := rl.Color{31, 24, 28, 255}
 					if LEVELS[level_id].theme == .CAVES {
-						tunnel_color = rl.Color{17, 15, 23, 255}
+						tunnel_color = rl.Color{16, 58, 78, 248}
 					} else if LEVELS[level_id].theme == .DESERT_RUINS {
 						tunnel_color = rl.Color{82, 50, 37, 255}
 					}
-					rl.DrawRectangle(i32(x), i32(ground_y), i32(width), 76, tunnel_color)
+					rl.DrawRectangle(i32(x), i32(ground_y), i32(width), i32(LOWER_PASSAGE_FLOOR_Y-ground_y+24), tunnel_color)
 					rl.DrawRectangle(i32(x), i32(ground_y), i32(width), 4, top_color)
+					if LEVELS[level_id].theme == .CAVES {
+						rl.DrawRectangle(i32(x), i32(ground_y+12), i32(width), 2, rl.Color{91, 194, 203, 220})
+					}
 				}
 				continue
 			}

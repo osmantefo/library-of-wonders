@@ -7,16 +7,16 @@ import rl "vendor:raylib"
 LEVEL_CHECKPOINTS :: [6][3]f32{
 	{2240, 4260, 6800},
 	{2100, 4350, 6500},
-	{1500, 3600, 5580},
-	{1500, 4200, 6300},
-	{1500, 4400, 6600},
-	{1540, 4800, 6900},
+	{1500, 3900, 6500},
+	{1500, 4300, 7900},
+	{1500, 5000, 8400},
+	{1600, 5200, 9000},
 }
 
 start_level_run :: proc(game: ^Game_State, level_id: int) {
 	game.active_level = level_id
 	game.player.position = LEVELS[level_id].spawn
-	game.player.position.y = level_ground_y() - game.player.radius
+	game.player.position.y = level_support_y_for_level(level_id, game.player.position.x) - game.player.radius
 	game.player.velocity_y = 0
 	game.player.coyote_timer = 0
 	game.player.jump_buffer_timer = 0
@@ -36,7 +36,7 @@ start_level_run :: proc(game: ^Game_State, level_id: int) {
 	game.player.last_hit_enemy = -1
 	game.player.last_hit_damage = 0
 	game.player.invulnerability_time = 0
-	game.camera.target = {game.player.position.x, WINDOW_HEIGHT / 2.0}
+	game.camera.target = {game.player.position.x, level_camera_target_y(level_id)}
 	game.camera.zoom = 1.0
 	if level_id == 0 {
 		game.camera.zoom = 0.82
@@ -129,12 +129,14 @@ respawn_at_checkpoint :: proc(game: ^Game_State) {
 set_player_at_checkpoint :: proc(game: ^Game_State, health: int) {
 	player := &game.player
 	if game.level_run.in_optional_room {
-		player.position = {150, level_ground_y()-player.radius}
+		player.position = {150, level_ground_y_for_level(game.active_level)-player.radius}
 		game.camera.target.x = OPTIONAL_ROOM_WIDTH/2
+		game.camera.target.y = level_camera_target_y(game.active_level)
 	} else {
 		player.position.x = game.level_run.checkpoint_x
 		player.position.y = level_support_y_for_level(game.active_level, player.position.x) - player.radius
 		game.camera.target.x = player.position.x
+		game.camera.target.y = level_camera_target_y(game.active_level)
 	}
 	player.velocity_y = 0
 	player.coyote_timer = 0

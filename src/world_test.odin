@@ -547,12 +547,13 @@ test_halls_have_three_floors_and_open_books :: proc(t: ^testing.T) {
             	testing.expect_value(t, LEVELS[0].bounds.width, 8500.0)
             	testing.expect_value(t, LEVELS[1].bounds.width, 7200.0)
             	testing.expect_value(t, level_platform_count(0), 22)
-            	testing.expect_value(t, level_platform_count(1), 18)
+            	testing.expect_value(t, level_platform_count(1), 28)
             	testing.expect(t, !level_has_ground_at(0, 5100))
-            	testing.expect(t, !level_has_ground_at(1, 3200))
+            	testing.expect(t, !level_has_ground_at(1, 1800))
+            	testing.expect(t, !level_has_ground_at(1, 3400))
             	testing.expect(t, level_has_lower_passage(0, 3300))
             	testing.expect(t, level_has_lower_passage(0, 6800))
-            	testing.expect(t, level_has_lower_passage(1, 3200))
+            	testing.expect(t, level_has_lower_passage(1, 2000))
             	testing.expect(t, level_has_lower_passage(1, 5000))
             	testing.expect_value(t, LEVEL_CHECKPOINTS[0][2], 6800.0)
             	testing.expect_value(t, LEVEL_CHECKPOINTS[1][2], 6500.0)
@@ -560,20 +561,50 @@ test_halls_have_three_floors_and_open_books :: proc(t: ^testing.T) {
 
             @(test)
             test_new_level_platforms_and_ground_gaps_are_in_bounds :: proc(t: ^testing.T) {
-            	for level_id in 2..<6 {
-            		testing.expect_value(t, level_platform_count(level_id), 18)
-            		testing.expect_value(t, level_support_y_for_level(level_id, 100), level_ground_y())
+            	for level_id in 1..<6 {
+            		expected_platform_count := 28
+            		if level_id >= 4 {
+            			expected_platform_count = 29
+            		}
+            		testing.expect_value(t, level_platform_count(level_id), expected_platform_count)
+            		testing.expect_value(t, level_support_y_for_level(level_id, 100), level_ground_y_for_level(level_id))
             		testing.expect(t, LEVELS[level_id].bounds.width >= 7200)
             	}
+            	testing.expect(t, !level_has_ground_at(1, 1800))
             	testing.expect(t, !level_has_ground_at(2, 1800))
             	testing.expect(t, !level_has_ground_at(3, 1900))
             	testing.expect(t, !level_has_ground_at(4, 1800))
-            	testing.expect(t, !level_has_ground_at(5, 1900))
-            	testing.expect_value(t, level_support_y_for_level(2, 1500), 390.0)
-            	testing.expect_value(t, level_support_y_for_level(4, 1550), 350.0)
-            	testing.expect(t, level_has_lower_passage(2, 3300))
-            	testing.expect_value(t, level_support_y_for_level(2, 3300), 680.0)
-            	testing.expect(t, !level_has_lower_passage(2, 1800))
+            	testing.expect(t, !level_has_ground_at(5, 2000))
+            	testing.expect_value(t, level_support_y_for_level(2, 1500), 300.0)
+            	testing.expect_value(t, level_support_y_for_level(4, 1550), 260.0)
+            	testing.expect(t, level_has_lower_passage(1, 1800))
+            	testing.expect(t, level_has_lower_passage(2, 2000))
+            	testing.expect(t, level_has_lower_passage(3, 6000))
+            	testing.expect(t, level_has_lower_passage(4, 6200))
+            	testing.expect(t, level_has_lower_passage(5, 7000))
+            	testing.expect(t, !level_has_ground_at(4, 400))
+            	testing.expect(t, !level_has_ground_at(5, 450))
+            	testing.expect_value(t, level_support_y_for_level(4, 400), LOWER_PASSAGE_FLOOR_Y)
+            	testing.expect_value(t, level_support_y_for_level(5, 450), LOWER_PASSAGE_FLOOR_Y)
+            	testing.expect_value(t, level_support_y_for_level(2, 1850), LOWER_PASSAGE_FLOOR_Y)
+            	testing.expect_value(t, level_ground_y_for_level(2), 560.0)
+            	testing.expect_value(t, LEVELS[2].bounds.width, 7600.0)
+            	testing.expect_value(t, LEVELS[3].bounds.width, 8400.0)
+            	testing.expect_value(t, LEVELS[4].bounds.width, 9000.0)
+            	testing.expect_value(t, LEVELS[5].bounds.width, 9600.0)
+            }
+
+            @(test)
+            test_cave_books_start_on_opening_ledges :: proc(t: ^testing.T) {
+            	for level_id in 4..<6 {
+            		game := Game_State{
+            			player = Player{radius = 13, max_health = 100},
+            		}
+            		start_level_run(&game, level_id)
+            		testing.expect_value(t, game.player.position.x, 780.0)
+            		testing.expect_value(t, game.player.position.y, 487.0)
+            		testing.expect_value(t, game.player.grounded, true)
+            	}
             }
 
             @(test)
