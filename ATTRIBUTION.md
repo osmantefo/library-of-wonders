@@ -10,6 +10,7 @@
 11/12/2026, antigravity,    gemini 3.1, {enemy data files, AI logic, difficulty and path following fixes}
 11/26/2026, antigravity,    gemini 3.1, {Loaded new player sprite, new player movements and physics, crouching, plunge attack, and collison/enemy response}
 11/26/2026, antigravity,    gemini 3.1, {Added the librarian npc, dialogues and interaction, fixed movement. Health and player stats UI in levels}
+11/27/2026, antigravity,    gemini 3.1, {Removed extra library halls, scaled down to just 4 including the lobby, add the level maps and loaded the assets for the remaining levels}
 
 
 
