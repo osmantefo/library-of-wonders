@@ -2,29 +2,21 @@ package main
 
 import rl "vendor:raylib"
 
-ROOM_COUNT :: 8
-HALL_COUNT :: 7
+HALL_COUNT :: 3
+ROOM_COUNT :: HALL_COUNT + 1
 FLOOR_COUNT :: 3
 BOOKS_PER_HALL :: 2
 
-HALL_NAMES :: [7]string{
+HALL_NAMES :: [HALL_COUNT]string{
     "Fiction and Literature",
     "History and Geography",
     "Science and Nature",
-    "Arts and Music",
-    "Philosophy and Religion",
-    "Travel and Adventure",
-    "Reference and Biography",
 }
 
-HALL_COLORS :: [7]rl.Color{
+HALL_COLORS :: [HALL_COUNT]rl.Color{
     {37, 32, 61, 255},
     {43, 34, 51, 255},
     {29, 43, 57, 255},
-    {49, 34, 57, 255},
-    {37, 43, 54, 255},
-    {43, 39, 54, 255},
-    {31, 43, 49, 255},
 }
 
 Room :: struct {
@@ -50,24 +42,16 @@ World :: struct {
     books: []Book_Entrance,
 }
 
-HALL_BOOK_TITLES :: [7][2]string{
+HALL_BOOK_TITLES :: [HALL_COUNT][BOOKS_PER_HALL]string{
     {"The Clockwork Orchard", "The Drowned Kingdom"},
     {"Atlas of Empires", "The Cartographer's Chronicle"},
     {"Field Guide to Impossible Beasts", "The Greenhouse at World's End"},
-    {"The Silent Orchestra", "Gallery of Living Color"},
-    {"Questions for the Stars", "The Lantern of First Light"},
-    {"Beyond the Western Map", "The Road Between Worlds"},
-    {"Lives of Inventors", "The Unwritten Index"},
 }
 
-HALL_BOOK_DESCRIPTIONS :: [7][2]string{
+HALL_BOOK_DESCRIPTIONS :: [HALL_COUNT][BOOKS_PER_HALL]string{
     {"Explore a garden of brass trees and broken timepieces.", "Find the lost route through a sunken royal library."},
     {"Trace the rise and fall of kingdoms lost to time.", "Follow the maps drawn by a restless royal historian."},
     {"Meet creatures found only in unfinished stories.", "Discover a garden growing beyond the edge of the world."},
-    {"Restore a concert hall where every instrument is silent.", "Step inside paintings that change when no one is looking."},
-    {"Seek answers to questions older than the archive.", "Carry a light through the first stories ever told."},
-    {"Travel beyond the last known edge of the map.", "Follow a road that connects places that should not meet."},
-    {"Uncover the hidden lives of history's great inventors.", "Find the missing entry that describes every other book."},
 }
 
 create_world :: proc() -> World {

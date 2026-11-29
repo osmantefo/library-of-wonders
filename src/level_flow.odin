@@ -4,7 +4,14 @@ import "core:fmt"
 import "core:strings"
 import rl "vendor:raylib"
 
-LEVEL_CHECKPOINT_X :: [2]f32{2240, 4260}
+LEVEL_CHECKPOINTS :: [6][3]f32{
+	{2240, 4260, 0},
+	{0, 0, 0},
+	{1500, 3600, 5580},
+	{1500, 4200, 6300},
+	{1500, 4400, 6600},
+	{1540, 4800, 6900},
+}
 
 start_level_run :: proc(game: ^Game_State, level_id: int) {
 	game.active_level = level_id
@@ -39,11 +46,15 @@ start_level_run :: proc(game: ^Game_State, level_id: int) {
 }
 
 activate_level_checkpoint :: proc(game: ^Game_State) {
-	checkpoint_positions := LEVEL_CHECKPOINT_X
-	if game.active_level != 0 || game.level_run.checkpoint_index >= len(checkpoint_positions) {
+	all_checkpoints := LEVEL_CHECKPOINTS
+	checkpoint_positions := all_checkpoints[game.active_level]
+	if game.level_run.checkpoint_index >= len(checkpoint_positions) {
 		return
 	}
 	checkpoint_x := checkpoint_positions[game.level_run.checkpoint_index]
+	if checkpoint_x <= 0 {
+		return
+	}
 	if game.player.position.x < checkpoint_x {
 		return
 	}
@@ -54,10 +65,14 @@ activate_level_checkpoint :: proc(game: ^Game_State) {
 }
 
 render_level_checkpoints :: proc(game: ^Game_State) {
-	checkpoint_positions := LEVEL_CHECKPOINT_X
-	for i in 0..<len(checkpoint_positions) {
-		checkpoint_x := checkpoint_positions[i]
-		ground_y := level_ground_y()
+	all_checkpoints := LEVEL_CHECKPOINTS
+	checkpoint_positions := all_checkpoints[game.active_level]
+	for checkpoint_index in 0..<len(checkpoint_positions) {
+		checkpoint_x := checkpoint_positions[checkpoint_index]
+		if checkpoint_x <= 0 {
+			continue
+		}
+		ground_y := level_support_y_for_level(game.active_level, checkpoint_x)
 		active := checkpoint_x <= game.level_run.checkpoint_x
 		color := rl.Color{111, 111, 137, 255}
 		if active {
@@ -67,7 +82,7 @@ render_level_checkpoints :: proc(game: ^Game_State) {
 		rl.DrawCircle(i32(checkpoint_x), i32(ground_y - 82), 13, rl.Color{20, 17, 33, 220})
 		rl.DrawCircleLines(i32(checkpoint_x), i32(ground_y - 82), 13, color)
 		rl.DrawCircle(i32(checkpoint_x), i32(ground_y - 82), 5, color)
-		rl.DrawText(rl.TextFormat("%d", i32(i+1)), i32(checkpoint_x - 4), i32(ground_y - 88), 12, rl.WHITE)
+		rl.DrawText(rl.TextFormat("%d", i32(checkpoint_index+1)), i32(checkpoint_x - 4), i32(ground_y - 88), 12, rl.WHITE)
 	}
 }
 
@@ -97,21 +112,12 @@ update_pause_menu :: proc(game: ^Game_State) {
 }
 
 restart_from_checkpoint :: proc(game: ^Game_State) {
-	if game.active_level != 0 {
-		start_level_run(game, game.active_level)
-		return
-	}
 	set_player_at_checkpoint(game, game.player.max_health)
 	game.screen = .LEVEL
 	set_message(game, "Restarted from the last checkpoint.")
 }
 
 respawn_at_checkpoint :: proc(game: ^Game_State) {
-	if game.active_level != 0 {
-		return_to_lobby(game, false)
-		set_message(game, "You were defeated and returned to the library.")
-		return
-	}
 	respawn_health := game.player.max_health * 3 / 5
 	if respawn_health < 1 {
 		respawn_health = 1
@@ -123,7 +129,7 @@ respawn_at_checkpoint :: proc(game: ^Game_State) {
 set_player_at_checkpoint :: proc(game: ^Game_State, health: int) {
 	player := &game.player
 	player.position.x = game.level_run.checkpoint_x
-	player.position.y = level_support_y(player.position.x) - player.radius
+	player.position.y = level_support_y_for_level(game.active_level, player.position.x) - player.radius
 	player.velocity_y = 0
 	player.coyote_timer = 0
 	player.jump_buffer_timer = 0

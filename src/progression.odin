@@ -4,7 +4,8 @@ import "core:encoding/json"
 import "core:fmt"
 import "core:os"
 
-BOOK_COUNT :: 14
+BOOK_COUNT :: HALL_COUNT * BOOKS_PER_HALL
+PROGRESSION_SLOT_COUNT :: 14
 FIRST_BOOK_RELIC_COUNT :: 1
 PROGRESSION_SAVE_PATH :: "save\\progression.json"
 
@@ -14,7 +15,7 @@ Book_Progress :: struct {
 }
 
 Progression :: struct {
-	books: [BOOK_COUNT]Book_Progress,
+	books: [PROGRESSION_SLOT_COUNT]Book_Progress,
 }
 
 load_progression :: proc() -> Progression {

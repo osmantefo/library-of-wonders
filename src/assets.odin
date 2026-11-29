@@ -65,6 +65,16 @@ UI_ANIMATION_PATHS :: [UI_ANIMATION_COUNT]string{
 }
 UI_ANIMATION_FRAME_HEIGHTS :: [UI_ANIMATION_COUNT]int{16, 16, 16, 16, 32, 32}
 UI_ANIMATION_FRAME_COUNTS :: [UI_ANIMATION_COUNT]int{50, 26, 20, 13, 9, 5}
+RUINS_ASSET_ROOT :: "assets/texture/ruins/"
+CAVE_ASSET_ROOT :: "assets/texture/PixelFantasy_Caves_1.0/"
+CAVE_BACKGROUND_COUNT :: 5
+CAVE_BACKGROUND_PATHS :: [CAVE_BACKGROUND_COUNT]string{
+	CAVE_ASSET_ROOT + "background1.png",
+	CAVE_ASSET_ROOT + "background2.png",
+	CAVE_ASSET_ROOT + "background3.png",
+	CAVE_ASSET_ROOT + "background4a.png",
+	CAVE_ASSET_ROOT + "background4b.png",
+}
 
 Game_Assets :: struct {
 	menu_background: rl.Texture2D,
@@ -74,6 +84,13 @@ Game_Assets :: struct {
 	ui_sprite: rl.Texture2D,
 	ui_inventory: rl.Texture2D,
 	ui_animations: [UI_ANIMATION_COUNT]rl.Texture2D,
+	ruins_sample: rl.Texture2D,
+	ruins_tiles: rl.Texture2D,
+	cave_backgrounds: [CAVE_BACKGROUND_COUNT]rl.Texture2D,
+	cave_main_level: rl.Texture2D,
+	cave_props1: rl.Texture2D,
+	cave_props2: rl.Texture2D,
+	desert_ruins: rl.Texture2D,
 	corridor_back:   rl.Texture2D,
 	corridor_far:    rl.Texture2D,
 	corridor_middle: rl.Texture2D,
@@ -111,6 +128,12 @@ load_game_assets :: proc(config: Player_Config, creature_catalog: [CREATURE_COUN
 		librarian_run = rl.LoadTexture(cstring(LIBRARIAN_RUN_PATH)),
 		ui_sprite = rl.LoadTexture(cstring(UI_SPRITE_PATH)),
 		ui_inventory = rl.LoadTexture(cstring(UI_INVENTORY_PATH)),
+		ruins_sample = rl.LoadTexture(cstring(RUINS_ASSET_ROOT + "sample.png")),
+		ruins_tiles = rl.LoadTexture(cstring(RUINS_ASSET_ROOT + "tiles.png")),
+		cave_main_level = rl.LoadTexture(cstring(CAVE_ASSET_ROOT + "mainlev_build.png")),
+		cave_props1 = rl.LoadTexture(cstring(CAVE_ASSET_ROOT + "props1.png")),
+		cave_props2 = rl.LoadTexture(cstring(CAVE_ASSET_ROOT + "props2.png")),
+		desert_ruins = rl.LoadTexture(cstring("assets/texture/desert-ruins.png")),
 		ui_font = rl.LoadFontEx(cstring(UI_FONT_PATH), 48, nil, 0),
 		title_font = rl.LoadFontEx(cstring(TITLE_FONT_PATH), 48, nil, 0),
 		render_target = rl.LoadRenderTexture(WINDOW_WIDTH, WINDOW_HEIGHT),
@@ -129,6 +152,10 @@ load_game_assets :: proc(config: Player_Config, creature_catalog: [CREATURE_COUN
 		if !rl.IsTextureValid(assets.ui_animations[i]) {
 			fmt.panicf("Could not load UI animation: %s", path)
 		}
+	}
+	cave_background_paths := CAVE_BACKGROUND_PATHS
+	for i in 0..<CAVE_BACKGROUND_COUNT {
+		assets.cave_backgrounds[i] = rl.LoadTexture(strings.clone_to_cstring(cave_background_paths[i], context.temp_allocator))
 	}
 
 	if !rl.IsTextureValid(assets.menu_background) {
@@ -157,6 +184,20 @@ load_game_assets :: proc(config: Player_Config, creature_catalog: [CREATURE_COUN
 	}
 	if !rl.IsTextureValid(assets.ui_inventory) {
 		panic("Could not load inventory UI sprites: " + UI_INVENTORY_PATH)
+	}
+	if !rl.IsTextureValid(assets.ruins_sample) || !rl.IsTextureValid(assets.ruins_tiles) {
+		panic("Could not load ruins level art from " + RUINS_ASSET_ROOT)
+	}
+	if !rl.IsTextureValid(assets.cave_main_level) ||
+	   !rl.IsTextureValid(assets.cave_props1) ||
+	   !rl.IsTextureValid(assets.cave_props2) ||
+	   !rl.IsTextureValid(assets.desert_ruins) {
+		panic("Could not load cave level tiles or props")
+	}
+	for i in 0..<CAVE_BACKGROUND_COUNT {
+		if !rl.IsTextureValid(assets.cave_backgrounds[i]) {
+			fmt.panicf("Could not load cave background: %s", cave_background_paths[i])
+		}
 	}
 	corridor_textures := [6]rl.Texture2D{
 		assets.corridor_back, assets.corridor_far, assets.corridor_middle,
@@ -226,6 +267,15 @@ load_game_assets :: proc(config: Player_Config, creature_catalog: [CREATURE_COUN
 	rl.SetTextureFilter(assets.librarian_run, .POINT)
 	rl.SetTextureFilter(assets.ui_sprite, .POINT)
 	rl.SetTextureFilter(assets.ui_inventory, .POINT)
+	rl.SetTextureFilter(assets.ruins_sample, .POINT)
+	rl.SetTextureFilter(assets.ruins_tiles, .POINT)
+	for texture in assets.cave_backgrounds {
+		rl.SetTextureFilter(texture, .POINT)
+	}
+	rl.SetTextureFilter(assets.cave_main_level, .POINT)
+	rl.SetTextureFilter(assets.cave_props1, .POINT)
+	rl.SetTextureFilter(assets.cave_props2, .POINT)
+	rl.SetTextureFilter(assets.desert_ruins, .POINT)
 	for texture in assets.ui_animations {
 		rl.SetTextureFilter(texture, .POINT)
 	}
@@ -253,6 +303,15 @@ unload_game_assets :: proc(assets: Game_Assets) {
 	rl.UnloadTexture(assets.librarian_run)
 	rl.UnloadTexture(assets.ui_sprite)
 	rl.UnloadTexture(assets.ui_inventory)
+	rl.UnloadTexture(assets.ruins_sample)
+	rl.UnloadTexture(assets.ruins_tiles)
+	for texture in assets.cave_backgrounds {
+		rl.UnloadTexture(texture)
+	}
+	rl.UnloadTexture(assets.cave_main_level)
+	rl.UnloadTexture(assets.cave_props1)
+	rl.UnloadTexture(assets.cave_props2)
+	rl.UnloadTexture(assets.desert_ruins)
 	for texture in assets.ui_animations {
 		rl.UnloadTexture(texture)
 	}

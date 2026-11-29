@@ -517,6 +517,43 @@ test_halls_have_three_floors_and_open_books :: proc(t: ^testing.T) {
             } else {
                 testing.expect_value(t, book.floor_index, 1)
             }
+
+            @(test)
+            test_six_books_map_to_the_ruins_and_cave_halls :: proc(t: ^testing.T) {
+            	world := create_world()
+            	defer delete(world.rooms)
+            	defer delete(world.books)
+
+            	testing.expect_value(t, ROOM_COUNT, 4)
+            	testing.expect_value(t, len(world.books), 6)
+            	testing.expect_value(t, len(LEVELS), 6)
+            	testing.expect_value(t, world.rooms[1].name, "Fiction and Literature")
+            	testing.expect_value(t, world.rooms[2].name, "History and Geography")
+            	testing.expect_value(t, world.rooms[3].name, "Science and Nature")
+            	testing.expect_value(t, LEVELS[2].theme, Level_Theme.RUINS)
+            	testing.expect_value(t, LEVELS[3].theme, Level_Theme.RUINS)
+            	testing.expect_value(t, LEVELS[4].theme, Level_Theme.CAVES)
+            	testing.expect_value(t, LEVELS[5].theme, Level_Theme.CAVES)
+            	testing.expect_value(t, world.books[2].room_id, 2)
+            	testing.expect_value(t, world.books[3].room_id, 2)
+            	testing.expect_value(t, world.books[4].room_id, 3)
+            	testing.expect_value(t, world.books[5].room_id, 3)
+            }
+
+            @(test)
+            test_new_level_platforms_and_ground_gaps_are_in_bounds :: proc(t: ^testing.T) {
+            	for level_id in 2..<6 {
+            		testing.expect_value(t, level_platform_count(level_id), 16)
+            		testing.expect_value(t, level_support_y_for_level(level_id, 100), level_ground_y())
+            		testing.expect(t, LEVELS[level_id].bounds.width >= 7200)
+            	}
+            	testing.expect(t, !level_has_ground_at(2, 1800))
+            	testing.expect(t, !level_has_ground_at(3, 1900))
+            	testing.expect(t, !level_has_ground_at(4, 1800))
+            	testing.expect(t, !level_has_ground_at(5, 1900))
+            	testing.expect_value(t, level_support_y_for_level(2, 1500), 390.0)
+            	testing.expect_value(t, level_support_y_for_level(4, 1550), 350.0)
+            }
         }
 
         for stair in room.stairs {

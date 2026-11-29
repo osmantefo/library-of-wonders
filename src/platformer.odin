@@ -116,12 +116,16 @@ update_platformer_player :: proc(game: ^Game_State, dt: f32) {
 	player.velocity_y += player.config.gravity*dt
 	player.position.y += player.velocity_y*dt
 	ground_center := level_ground_y()-player.radius
-	if player.position.y >= ground_center {
+	if level_has_ground_at(game.active_level, player.position.x) && player.position.y >= ground_center {
 		player.position.y = ground_center
 		player.velocity_y = 0
 		player.grounded = true
 	} else {
-		resolve_player_platform_landing(player, previous_y)
+		resolve_player_platform_landing_for_level(player, previous_y, game.active_level)
+		if player.position.y > f32(WINDOW_HEIGHT+140) {
+			respawn_at_checkpoint(game)
+			return
+		}
 	}
 
 	if player.action == .NONE && !player.is_attacking && player.grounded && crouch_held && direction != 0 &&

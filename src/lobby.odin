@@ -244,7 +244,7 @@ render_lobby :: proc(game: ^Game_State) {
     ui_text(game.assets.ui_font, room_name, i32(f32(WINDOW_WIDTH) - room_width - 24), 18, 20, COLOR_TEXT)
 
     if room.is_lobby {
-        ui_text(game.assets.ui_font, strings.clone_to_cstring("MAIN LOBBY  |  8 / 8", context.temp_allocator), 22, 77, 18, COLOR_ACCENT)
+        ui_text(game.assets.ui_font, strings.clone_to_cstring("MAIN LOBBY  |  4 ROOMS", context.temp_allocator), 22, 77, 18, COLOR_ACCENT)
     } else {
         ui_text(game.assets.ui_font, strings.clone_to_cstring(fmt.aprintf("HALL %d / %d  |  FLOOR %d / %d", game.current_room, HALL_COUNT, game.floor_index + 1, room.floor_count), context.temp_allocator), 22, 77, 18, COLOR_ACCENT)
     }

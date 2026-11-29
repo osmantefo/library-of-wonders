@@ -21,23 +21,23 @@ Level_Data :: struct {
     description: string,
     spawn:       rl.Vector2,
     bounds:      rl.Rectangle,
+	theme:       Level_Theme,
+}
+
+Level_Theme :: enum {
+	CORRIDOR,
+	PLACEHOLDER,
+	RUINS,
+	CAVES,
 }
 
 LEVELS := []Level_Data{
-    {name = "The Clockwork Orchard", description = "Follow the old corridor to its far arch.", spawn = {120, 0}, bounds = {0, 0, 5000, 720}},
-    {name = "The Drowned Kingdom", description = "Find the lost route through a sunken royal library.", spawn = {100, 450}, bounds = {0, 0, 1800, 600}},
-    {name = "Atlas of Empires", description = "Trace the rise and fall of kingdoms lost to time.", spawn = {100, 450}, bounds = {0, 0, 1800, 600}},
-    {name = "The Cartographer's Chronicle", description = "Follow the maps drawn by a restless royal historian.", spawn = {100, 450}, bounds = {0, 0, 1800, 600}},
-    {name = "Field Guide to Impossible Beasts", description = "Meet creatures found only in unfinished stories.", spawn = {100, 450}, bounds = {0, 0, 1800, 600}},
-    {name = "The Greenhouse at World's End", description = "Discover a garden growing beyond the edge of the world.", spawn = {100, 450}, bounds = {0, 0, 1800, 600}},
-    {name = "The Silent Orchestra", description = "Restore a concert hall where every instrument is silent.", spawn = {100, 450}, bounds = {0, 0, 1800, 600}},
-    {name = "Gallery of Living Color", description = "Step inside paintings that change when no one is looking.", spawn = {100, 450}, bounds = {0, 0, 1800, 600}},
-    {name = "Questions for the Stars", description = "Seek answers to questions older than the archive.", spawn = {100, 450}, bounds = {0, 0, 1800, 600}},
-    {name = "The Lantern of First Light", description = "Carry a light through the first stories ever told.", spawn = {100, 450}, bounds = {0, 0, 1800, 600}},
-    {name = "Beyond the Western Map", description = "Travel beyond the last known edge of the map.", spawn = {100, 450}, bounds = {0, 0, 1800, 600}},
-    {name = "The Road Between Worlds", description = "Follow a road that connects places that should not meet.", spawn = {100, 450}, bounds = {0, 0, 1800, 600}},
-    {name = "Lives of Inventors", description = "Uncover the hidden lives of history's great inventors.", spawn = {100, 450}, bounds = {0, 0, 1800, 600}},
-    {name = "The Unwritten Index", description = "Find the missing entry that describes every other book.", spawn = {100, 450}, bounds = {0, 0, 1800, 600}},
+    {name = "The Clockwork Orchard", description = "Follow the old corridor to its far arch.", spawn = {120, 0}, bounds = {0, 0, 5000, 720}, theme = .CORRIDOR},
+    {name = "The Drowned Kingdom", description = "Find the lost route through a sunken royal library.", spawn = {100, 450}, bounds = {0, 0, 1800, 600}, theme = .PLACEHOLDER},
+    {name = "Atlas of Empires", description = "Trace the rise and fall of kingdoms lost to time.", spawn = {120, 0}, bounds = {0, 0, 7200, 720}, theme = .RUINS},
+    {name = "The Cartographer's Chronicle", description = "Chart a route through the forgotten desert ruins.", spawn = {120, 0}, bounds = {0, 0, 7800, 720}, theme = .RUINS},
+    {name = "Field Guide to Impossible Beasts", description = "Explore a vast cave system hidden beneath the archive.", spawn = {120, 0}, bounds = {0, 0, 8200, 720}, theme = .CAVES},
+    {name = "The Greenhouse at World's End", description = "Find the overgrown grotto beyond the known world.", spawn = {120, 0}, bounds = {0, 0, 8800, 720}, theme = .CAVES},
 }
 
 update_level :: proc(game: ^Game_State, dt: f32) {
@@ -86,48 +86,144 @@ render_level :: proc(game: ^Game_State) {
     view_height := f32(WINDOW_HEIGHT) / game.camera.zoom
     view_y := (f32(WINDOW_HEIGHT) - view_height) / 2
     view_bottom := view_y + view_height
-    if game.active_level == 0 {
-        render_corridor_layer(game.assets.corridor_back, 32, level.bounds.width, view_y, view_height)
-        render_corridor_layer(game.assets.corridor_far, 32, level.bounds.width, view_y, view_height)
-        render_corridor_layer(game.assets.corridor_middle, 80, level.bounds.width, view_y, view_height)
-    } else {
-        rl.DrawRectangle(0, 0, i32(level.bounds.width), WINDOW_HEIGHT, rl.Color{19, 31, 42, 255})
-    }
+	render_level_background(game, level, view_y, view_height)
 
     ground_y := level_ground_y()
-    rl.DrawRectangle(0, i32(ground_y), i32(level.bounds.width), i32(view_bottom - ground_y), rl.Color{21, 19, 39, 255})
-    rl.DrawRectangle(0, i32(ground_y), i32(level.bounds.width), 5, rl.Color{108, 75, 158, 255})
-    if game.active_level == 0 {
-        render_level_platforms()
+	render_level_ground(game.active_level, level.bounds.width, ground_y, view_bottom)
+    if level.theme == .CAVES {
+    	render_cave_props(game, level)
+    }
+	if level.theme == .CORRIDOR {
         render_corridor_torches(game)
-        render_level_checkpoints(game)
         if !game.level_run.relic_collected {
             render_secret_relic(game.level_run.animation_time)
         }
-        exit_x := i32(level.bounds.width - 120)
-        rl.DrawRectangle(exit_x, i32(ground_y - 154), 76, 154, rl.Color{17, 12, 35, 230})
-        rl.DrawRectangleLines(exit_x, i32(ground_y - 154), 76, 154, COLOR_GOLD)
-        rl.DrawRectangle(exit_x + 12, i32(ground_y - 142), 52, 142, rl.Color{81, 56, 120, 230})
-        rl.DrawCircle(exit_x + 58, i32(ground_y - 77), 3, COLOR_GOLD)
     }
+	render_level_platforms(game)
+	render_level_checkpoints(game)
+	render_level_exit(level, ground_y)
 
     render_enemies(game)
     render_level_player(game.player, game.assets)
 
-    if game.active_level == 0 {
+    if level.theme == .CORRIDOR {
         render_corridor_layer(game.assets.corridor_near, 224, level.bounds.width, view_y, view_height)
         render_corridor_layer(game.assets.corridor_foreground, 224, level.bounds.width, view_y, view_height)
+	} else if level.theme == .CAVES {
+		render_cave_foreground(game, level, view_y, view_height)
     }
     rl.EndMode2D()
 
     ui_text(game.assets.ui_font, strings.clone_to_cstring(level.name, context.temp_allocator), 520, 20, 24, COLOR_GOLD)
     render_player_health(game)
-    if game.active_level == 0 {
+    if level.theme == .CORRIDOR {
         ui_text(game.assets.ui_font, strings.clone_to_cstring("Move: A/D    Jump: Space/W/Up    Attack: J/X    Esc: pause", context.temp_allocator), 28, WINDOW_HEIGHT - 40, 18, COLOR_TEXT)
         ui_text(game.assets.ui_font, strings.clone_to_cstring("Reach the glowing arch at the end of the corridor", context.temp_allocator), 520, 56, 16, COLOR_MUTED)
     } else {
-        ui_text(game.assets.ui_font, strings.clone_to_cstring("LEVEL PLACEHOLDER - ESC returns to the lobby", context.temp_allocator), 520, 56, 18, COLOR_MUTED)
+        ui_text(game.assets.ui_font, strings.clone_to_cstring("Explore, find checkpoints, and reach the far exit", context.temp_allocator), 520, 56, 18, COLOR_MUTED)
         ui_text(game.assets.ui_font, strings.clone_to_cstring(level.description, context.temp_allocator), 28, WINDOW_HEIGHT - 40, 18, COLOR_TEXT)
+    }
+
+    render_level_background :: proc(game: ^Game_State, level: Level_Data, view_y, view_height: f32) {
+    	switch level.theme {
+    	case .CORRIDOR:
+    		render_corridor_layer(game.assets.corridor_back, 32, level.bounds.width, view_y, view_height)
+    		render_corridor_layer(game.assets.corridor_far, 32, level.bounds.width, view_y, view_height)
+    		render_corridor_layer(game.assets.corridor_middle, 80, level.bounds.width, view_y, view_height)
+    	case .RUINS:
+    		rl.ClearBackground(rl.Color{183, 166, 124, 255})
+    		texture := game.assets.ruins_sample
+    		tile_width := f32(texture.width) * view_height / f32(texture.height)
+    		for x := -tile_width; x < level.bounds.width; x += tile_width {
+    			rl.DrawTexturePro(texture,
+    				rl.Rectangle{54, 48, f32(texture.width-108), f32(texture.height-96)},
+    				rl.Rectangle{x, view_y, tile_width, view_height},
+    				{0, 0}, 0, rl.WHITE)
+    		}
+    	case .CAVES:
+    		rl.ClearBackground(rl.Color{17, 13, 23, 255})
+    		for i in 0..<3 {
+    			render_cave_background_layer(game, i, view_y, view_height, f32(0.08+f32(i)*0.1))
+    		}
+    	case .PLACEHOLDER:
+    		rl.DrawRectangle(0, 0, i32(level.bounds.width), WINDOW_HEIGHT, rl.Color{19, 31, 42, 255})
+    	}
+    }
+
+    render_cave_background_layer :: proc(game: ^Game_State, layer_index: int, view_y, view_height, parallax: f32) {
+    	texture := game.assets.cave_backgrounds[layer_index]
+    	tile_width := view_height * f32(texture.width) / f32(texture.height)
+    	viewport_width := f32(WINDOW_WIDTH) / game.camera.zoom
+    	origin_x := game.camera.target.x*(1-parallax)-game.camera.offset.x/game.camera.zoom
+    	for tile in 0..<int(viewport_width/tile_width)+3 {
+    		x := origin_x+f32(tile)*tile_width
+    		rl.DrawTexturePro(texture,
+    			rl.Rectangle{0, 0, f32(texture.width), f32(texture.height)},
+    			rl.Rectangle{x, view_y, tile_width, view_height},
+    			{0, 0}, 0, rl.WHITE)
+    	}
+    }
+
+    render_cave_foreground :: proc(game: ^Game_State, level: Level_Data, view_y, view_height: f32) {
+    	render_cave_background_layer(game, 3, view_y, view_height, 0.72)
+    	render_cave_background_layer(game, 4, view_y, view_height, 0.84)
+    }
+
+    render_cave_props :: proc(game: ^Game_State, level: Level_Data) {
+    	for i in 0..<5 {
+    		x := f32(850+i*1680)
+    		if x > level.bounds.width-180 {
+    			continue
+    		}
+    		source := rl.Rectangle{16, 16, 280, 168}
+    		rl.DrawTexturePro(game.assets.cave_props1, source,
+    			rl.Rectangle{x, level_ground_y()-105, 175, 105}, {0, 0}, 0, rl.WHITE)
+    	}
+    	for i in 0..<4 {
+    		x := f32(1700+i*1960)
+    		if x > level.bounds.width-200 {
+    			continue
+    		}
+    		rl.DrawTexturePro(game.assets.cave_props2, rl.Rectangle{436, 744, 556, 264},
+    			rl.Rectangle{x, level_ground_y()-90, 190, 90}, {0, 0}, 0, rl.WHITE)
+    	}
+    }
+
+    render_level_ground :: proc(level_id: int, world_width, ground_y, view_bottom: f32) {
+    	color := rl.Color{21, 19, 39, 255}
+    	top_color := rl.Color{108, 75, 158, 255}
+    	if LEVELS[level_id].theme == .RUINS {
+    		color = rl.Color{113, 90, 60, 255}
+    		top_color = rl.Color{217, 180, 110, 255}
+    	} else if LEVELS[level_id].theme == .CAVES {
+    		color = rl.Color{48, 37, 39, 255}
+    		top_color = rl.Color{113, 82, 75, 255}
+    	}
+    	for x := f32(0); x < world_width; x += 24 {
+    		if !level_has_ground_at(level_id, x+12) {
+    			continue
+    		}
+    		width := min_f32(24, world_width-x)
+    		rl.DrawRectangle(i32(x), i32(ground_y), i32(width), i32(view_bottom-ground_y), color)
+    		rl.DrawRectangle(i32(x), i32(ground_y), i32(width), 5, top_color)
+    	}
+    }
+
+    render_level_exit :: proc(level: Level_Data, ground_y: f32) {
+    	exit_x := i32(level.bounds.width-120)
+    	fill := rl.Color{17, 12, 35, 230}
+    	border := COLOR_GOLD
+    	if level.theme == .RUINS {
+    		fill = rl.Color{115, 82, 51, 230}
+    		border = rl.Color{246, 205, 132, 255}
+    	} else if level.theme == .CAVES {
+    		fill = rl.Color{37, 27, 38, 230}
+    		border = rl.Color{180, 150, 189, 255}
+    	}
+    	rl.DrawRectangle(exit_x, i32(ground_y-154), 76, 154, fill)
+    	rl.DrawRectangleLines(exit_x, i32(ground_y-154), 76, 154, border)
+    	rl.DrawRectangle(exit_x+12, i32(ground_y-142), 52, 142, rl.Color{81, 56, 120, 230})
+    	rl.DrawCircle(exit_x+58, i32(ground_y-77), 3, border)
     }
 
 }

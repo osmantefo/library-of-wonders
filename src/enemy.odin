@@ -129,10 +129,10 @@ update_enemies :: proc(game: ^Game_State, dt: f32) {
 		enemy.knockback_x = approach_zero(enemy.knockback_x, 700 * dt)
 		update_enemy_ai(game, i, dt, visible)
 		enemy.position.x = clamp_f32(enemy.position.x, 48, LEVELS[game.active_level].bounds.width - 48)
-		update_enemy_vertical_motion(enemy, config, dt)
+		update_enemy_vertical_motion(enemy, config, dt, game.active_level)
 	}
 
-	update_enemy_vertical_motion :: proc(enemy: ^Enemy, config: Creature_Config, dt: f32) {
+	update_enemy_vertical_motion :: proc(enemy: ^Enemy, config: Creature_Config, dt: f32, level_id: int) {
 		if enemy.type_id == .FLYING_EYE {
 			return
 		}
@@ -157,7 +157,9 @@ update_enemies :: proc(game: ^Game_State, dt: f32) {
 			enemy.grounded = false
 			return
 		}
-		for platform in LEVEL_PLATFORMS {
+		start := level_platform_start(level_id)
+		for i in 0..<level_platform_count(level_id) {
+			platform := LEVEL_PLATFORMS[start+i]
 			previous_bottom := previous_y + config.collision_height / 2
 			current_bottom := enemy.position.y + config.collision_height / 2
 			overlaps := enemy.position.x + config.collision_width / 2 > platform.bounds.x &&
