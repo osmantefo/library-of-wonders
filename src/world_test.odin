@@ -564,7 +564,7 @@ test_halls_have_three_floors_and_open_books :: proc(t: ^testing.T) {
             	for level_id in 1..<6 {
             		expected_platform_count := 28
             		if level_id >= 4 {
-            			expected_platform_count = 29
+            			expected_platform_count = 31
             		}
             		testing.expect_value(t, level_platform_count(level_id), expected_platform_count)
             		testing.expect_value(t, level_support_y_for_level(level_id, 100), level_ground_y_for_level(level_id))
@@ -574,7 +574,7 @@ test_halls_have_three_floors_and_open_books :: proc(t: ^testing.T) {
             	testing.expect(t, !level_has_ground_at(2, 1800))
             	testing.expect(t, !level_has_ground_at(3, 1900))
             	testing.expect(t, !level_has_ground_at(4, 1800))
-            	testing.expect(t, !level_has_ground_at(5, 2000))
+            	testing.expect(t, !level_has_ground_at(5, 6600))
             	testing.expect_value(t, level_support_y_for_level(2, 1500), 300.0)
             	testing.expect_value(t, level_support_y_for_level(4, 1550), 260.0)
             	testing.expect(t, level_has_lower_passage(1, 1800))
@@ -583,15 +583,44 @@ test_halls_have_three_floors_and_open_books :: proc(t: ^testing.T) {
             	testing.expect(t, level_has_lower_passage(4, 6200))
             	testing.expect(t, level_has_lower_passage(5, 7000))
             	testing.expect(t, !level_has_ground_at(4, 400))
-            	testing.expect(t, !level_has_ground_at(5, 450))
-            	testing.expect_value(t, level_support_y_for_level(4, 400), LOWER_PASSAGE_FLOOR_Y)
-            	testing.expect_value(t, level_support_y_for_level(5, 450), LOWER_PASSAGE_FLOOR_Y)
-            	testing.expect_value(t, level_support_y_for_level(2, 1850), LOWER_PASSAGE_FLOOR_Y)
+            	testing.expect(t, level_has_ground_at(5, 450))
+            	testing.expect_value(t, level_support_y_for_level(4, 570), LOWER_PASSAGE_FLOOR_Y)
+            	testing.expect_value(t, level_support_y_for_level(5, 620), LOWER_PASSAGE_FLOOR_Y)
+            	testing.expect_value(t, level_support_y_for_level(1, 1850), LOWER_PASSAGE_FLOOR_Y)
             	testing.expect_value(t, level_ground_y_for_level(2), 560.0)
             	testing.expect_value(t, LEVELS[2].bounds.width, 7600.0)
             	testing.expect_value(t, LEVELS[3].bounds.width, 8400.0)
             	testing.expect_value(t, LEVELS[4].bounds.width, 9000.0)
             	testing.expect_value(t, LEVELS[5].bounds.width, 9600.0)
+            }
+
+            @(test)
+            test_lower_room_shafts_drop_to_enclosed_floor :: proc(t: ^testing.T) {
+            	for level_id in 1..<6 {
+            		for room_index in 0..<lower_room_count(level_id) {
+            			room := lower_room_at(level_id, room_index)
+            			support_y := level_support_y_for_level(level_id, room.entry_x)
+            			testing.expect(t, !level_has_ground_at(level_id, room.entry_x))
+            			testing.expect_value(t, support_y, LOWER_PASSAGE_FLOOR_Y)
+
+            			player := Player{
+            				position = {room.start_x-100, 700},
+            				radius = 13,
+            				velocity_y = -100,
+            			}
+            			resolve_lower_room_side_walls(&player, room.start_x+20, level_id)
+            			testing.expect_value(t, player.position.x, room.start_x+player.radius)
+
+            			previous_y := f32(580)
+            			player.position = {(room.start_x+room.end_x)/2, 540}
+            			testing.expect_value(t, resolve_lower_room_ceiling(&player, previous_y, level_id), true)
+            			testing.expect_value(t, player.position.y, level_ground_y_for_level(level_id)+player.radius)
+
+            			player.position = {room.entry_x, 540}
+            			player.velocity_y = -100
+            			testing.expect_value(t, resolve_lower_room_ceiling(&player, previous_y, level_id), false)
+            		}
+            	}
             }
 
             @(test)
@@ -612,7 +641,7 @@ test_halls_have_three_floors_and_open_books :: proc(t: ^testing.T) {
             	game := Game_State{
             		active_level = 2,
             		player = Player{
-            			position = {2920, level_ground_y()-13},
+            			position = {3852, 257},
             			radius = 13,
             			health = 40,
             			max_health = 100,
@@ -621,11 +650,20 @@ test_halls_have_three_floors_and_open_books :: proc(t: ^testing.T) {
             		},
             		creature_catalog = load_creature_catalog(),
             	}
+            	game.level_run.enemy_count = 1
+            	game.level_run.enemies[0] = Enemy{
+            		type_id = .GOBLIN,
+            		position = {1200, 500},
+            		home_x = 1200,
+            		health = 2,
+            		alive = true,
+            	}
 
             	testing.expect_value(t, is_near_optional_room_entrance(&game), true)
             	enter_optional_room(&game)
             	testing.expect_value(t, game.level_run.in_optional_room, true)
             	testing.expect_value(t, game.level_run.enemy_count, 1)
+            	testing.expect_value(t, game.level_run.suspended_enemy_count, 1)
             	testing.expect_value(t, game.level_run.enemies[0].health, OPTIONAL_ROOM_BOSS_HEALTH)
             	testing.expect_value(t, play_area_width(&game), OPTIONAL_ROOM_WIDTH)
 
@@ -638,8 +676,11 @@ test_halls_have_three_floors_and_open_books :: proc(t: ^testing.T) {
 
             	leave_optional_room(&game)
             	testing.expect_value(t, game.level_run.in_optional_room, false)
-            	testing.expect_value(t, game.player.position.x, 2920.0)
-            	testing.expect_value(t, game.level_run.enemy_count, 0)
+            	testing.expect_value(t, game.level_run.enemy_count, 1)
+            	testing.expect_value(t, game.level_run.enemies[0].type_id, Creature_Type.GOBLIN)
+            	testing.expect_value(t, game.level_run.enemies[0].health, 2)
+            	testing.expect_value(t, game.player.position.x, 3852.0)
+            	testing.expect_value(t, game.level_run.enemy_count, 1)
             	enter_optional_room(&game)
             	testing.expect_value(t, game.level_run.enemy_count, 0)
             }

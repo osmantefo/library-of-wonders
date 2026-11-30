@@ -57,6 +57,9 @@ Level_Run :: struct {
 	in_optional_room: bool,
 	optional_room_cleared: bool,
 	optional_room_return_position: rl.Vector2,
+	lower_room_spawned: [3]bool,
+	suspended_enemies: [MAX_LEVEL_ENEMIES]Enemy,
+	suspended_enemy_count: int,
 }
 
 LEVEL_ENEMY_TYPES :: [MAX_LEVEL_ENEMIES]Creature_Type{
@@ -101,6 +104,48 @@ initialize_level_run :: proc(game: ^Game_State) {
 	}
 }
 
+activate_lower_room_encounters :: proc(game: ^Game_State) {
+	if game.level_run.in_optional_room ||
+	   game.active_level == 0 ||
+	   game.player.position.y <= level_ground_y_for_level(game.active_level)+game.player.radius {
+		return
+	}
+
+	for room_index in 0..<lower_room_count(game.active_level) {
+		if game.level_run.lower_room_spawned[room_index] {
+			continue
+		}
+		room := lower_room_at(game.active_level, room_index)
+		if game.player.position.x < room.start_x || game.player.position.x > room.end_x {
+			continue
+		}
+
+		game.level_run.lower_room_spawned[room_index] = true
+		for slot in 0..<room.enemy_count {
+			if game.level_run.enemy_count >= MAX_LEVEL_ENEMIES {
+				break
+			}
+			type_id := room.enemy_types[slot]
+			config := game.creature_catalog[int(type_id)]
+			spawn_x := room.start_x+(room.end_x-room.start_x)*f32(slot+1)/f32(room.enemy_count+1)
+			enemy_index := game.level_run.enemy_count
+			game.level_run.enemies[enemy_index] = Enemy{
+				type_id = type_id,
+				position = {spawn_x, LOWER_PASSAGE_FLOOR_Y-config.collision_height/2},
+				support_y = LOWER_PASSAGE_FLOOR_Y,
+				home_x = spawn_x,
+				patrol_target = spawn_x-config.patrol_range,
+				health = config.hits_to_kill,
+				alive = true,
+				aggressive = true,
+				grounded = true,
+				last_attack_serial = -1,
+			}
+			game.level_run.enemy_count += 1
+		}
+	}
+}
+
 update_enemies :: proc(game: ^Game_State, dt: f32) {
 	run := &game.level_run
 	run.animation_time += dt
@@ -132,6 +177,18 @@ update_enemies :: proc(game: ^Game_State, dt: f32) {
 		enemy.knockback_x = approach_zero(enemy.knockback_x, 700 * dt)
 		update_enemy_ai(game, i, dt, visible)
 		enemy.position.x = clamp_f32(enemy.position.x, 48, play_area_width(game) - 48)
+		if enemy.position.y > level_ground_y_for_level(game.active_level) {
+			room_index := lower_room_index_at_x(game.active_level, enemy.home_x)
+			if room_index >= 0 {
+				room := lower_room_at(game.active_level, room_index)
+				enemy.position.x = clamp_f32(enemy.position.x, room.start_x+config.collision_width/2, room.end_x-config.collision_width/2)
+				enemy.position.y = clamp_f32(
+					enemy.position.y,
+					level_ground_y_for_level(game.active_level)+config.collision_height/2,
+					LOWER_PASSAGE_FLOOR_Y-config.collision_height/2,
+				)
+			}
+		}
 		update_enemy_vertical_motion(enemy, config, dt, game.active_level)
 	}
 
@@ -150,8 +207,11 @@ update_enemies :: proc(game: ^Game_State, dt: f32) {
 		enemy.velocity_y += 1700 * dt
 		enemy.position.y += enemy.velocity_y * dt
 		ground_y := level_ground_y_for_level(level_id)
+		previous_bottom := previous_y+config.collision_height/2
+		current_bottom := enemy.position.y+config.collision_height/2
 		if level_has_ground_at(level_id, enemy.position.x) &&
-		   enemy.position.y + config.collision_height / 2 >= ground_y {
+		   previous_bottom <= ground_y &&
+		   current_bottom >= ground_y {
 			enemy.position.y = ground_y - config.collision_height / 2
 			enemy.velocity_y = 0
 			enemy.grounded = true
@@ -164,8 +224,6 @@ update_enemies :: proc(game: ^Game_State, dt: f32) {
 		start := level_platform_start(level_id)
 		for i in 0..<level_platform_count(level_id) {
 			platform := LEVEL_PLATFORMS[start+i]
-			previous_bottom := previous_y + config.collision_height / 2
-			current_bottom := enemy.position.y + config.collision_height / 2
 			overlaps := enemy.position.x + config.collision_width / 2 > platform.bounds.x &&
 			            enemy.position.x - config.collision_width / 2 < platform.bounds.x + platform.bounds.width
 			if overlaps && previous_bottom <= platform.bounds.y && current_bottom >= platform.bounds.y {
@@ -175,6 +233,13 @@ update_enemies :: proc(game: ^Game_State, dt: f32) {
 				enemy.grounded = true
 				return
 			}
+		}
+		if enemy.position.y > LOWER_PASSAGE_FLOOR_Y+config.collision_height {
+			enemy.position.x = enemy.home_x
+			enemy.position.y = enemy.support_y-config.collision_height/2
+			enemy.velocity_y = 0
+			enemy.grounded = true
+			return
 		}
 		if enemy.position.y > f32(WINDOW_HEIGHT+140) {
 			enemy.position.x = enemy.home_x

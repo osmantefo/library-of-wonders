@@ -65,6 +65,7 @@ update_level :: proc(game: ^Game_State, dt: f32) {
     	return
     }
 	level := LEVELS[game.active_level]
+	activate_lower_room_encounters(game)
 	game.level_run.elapsed_time += dt
 	if !game.level_run.in_optional_room {
 		activate_level_checkpoint(game)
@@ -76,7 +77,14 @@ update_level :: proc(game: ^Game_State, dt: f32) {
 	    camera_target_x = clamp_f32(game.player.position.x, camera_half_width, area_width - camera_half_width)
 	}
 	game.camera.target.x += (camera_target_x - game.camera.target.x) * min_f32(1, dt * 7)
-	game.camera.target.y = level_camera_target_y(game.active_level)
+	ground_y := level_ground_y_for_level(game.active_level)
+	camera_target_y := level_camera_target_y(game.active_level)
+	if game.player.position.y > ground_y+40 {
+		camera_target_y = game.player.position.y-150
+	} else if game.player.position.y < ground_y-170 {
+		camera_target_y = game.player.position.y+100
+	}
+	game.camera.target.y += (camera_target_y-game.camera.target.y)*min_f32(1, dt*6)
 	if game.active_level == 0 && !game.level_run.relic_collected {
 	    relic_position := rl.Vector2{3160, LEVEL_PLATFORMS[1].bounds.y - 38}
 	    if distance_squared(game.player.position, relic_position) <= 46 * 46 {
@@ -114,9 +122,23 @@ is_near_optional_room_entrance :: proc(game: ^Game_State) -> bool {
 	}
 	entrances := OPTIONAL_ROOM_ENTRANCES
 	entrance_x := entrances[game.active_level]
-	return entrance_x > 0 &&
-	       game.player.grounded &&
-	       abs_f32(game.player.position.x-entrance_x) <= 68
+	if entrance_x > 0 &&
+	   game.player.grounded &&
+	   abs_f32(game.player.position.x-entrance_x) <= 68 &&
+	   abs_f32(game.player.position.y-(level_ground_y_for_level(game.active_level)-game.player.radius)) <= 32 {
+		return true
+	}
+	for room_index in 0..<upper_room_count(game.active_level) {
+		room := upper_room_at(game.active_level, room_index)
+		door_x := room.end_x-48
+		if room.boss_door &&
+		   game.player.grounded &&
+		   abs_f32(game.player.position.x-door_x) <= 56 &&
+		   abs_f32(game.player.position.y-(room.floor_y-game.player.radius)) <= 32 {
+			return true
+		}
+	}
+	return false
 }
 
 enter_optional_room :: proc(game: ^Game_State) {
@@ -125,6 +147,10 @@ enter_optional_room :: proc(game: ^Game_State) {
 	}
 	game.level_run.optional_room_return_position = game.player.position
 	game.level_run.in_optional_room = true
+	game.level_run.suspended_enemy_count = game.level_run.enemy_count
+	for i in 0..<MAX_LEVEL_ENEMIES {
+		game.level_run.suspended_enemies[i] = game.level_run.enemies[i]
+	}
 	game.level_run.enemy_count = 0
 	game.level_run.projectile_count = 0
 	for i in 0..<MAX_ENEMY_PROJECTILES {
@@ -165,7 +191,11 @@ leave_optional_room :: proc(game: ^Game_State) {
 		return
 	}
 	game.level_run.in_optional_room = false
-	game.level_run.enemy_count = 0
+	game.level_run.enemy_count = game.level_run.suspended_enemy_count
+	for i in 0..<MAX_LEVEL_ENEMIES {
+		game.level_run.enemies[i] = game.level_run.suspended_enemies[i]
+	}
+	game.level_run.suspended_enemy_count = 0
 	game.player.position = game.level_run.optional_room_return_position
 	game.player.velocity_y = 0
 	game.player.grounded = true
@@ -189,11 +219,12 @@ render_level :: proc(game: ^Game_State) {
     ground_y := level_ground_y_for_level(game.active_level)
 	if game.level_run.in_optional_room {
 		render_optional_room_background(game, level, view_y, view_height)
-		render_level_ground(game.active_level, OPTIONAL_ROOM_WIDTH, ground_y, view_bottom)
+    	render_level_ground(game.active_level, OPTIONAL_ROOM_WIDTH, ground_y, view_bottom, true)
 		render_optional_room_frame(game, ground_y)
 	} else {
 		render_level_background(game, level, view_y, view_height)
-		render_level_ground(game.active_level, level.bounds.width, ground_y, view_bottom)
+    	render_level_ground(game.active_level, level.bounds.width, ground_y, view_bottom, false)
+		render_upper_rooms(game, ground_y)
 		if level.theme == .CAVES {
 			render_cave_props(game, level)
 		}
@@ -234,7 +265,7 @@ render_level :: proc(game: ^Game_State) {
         ui_text(game.assets.ui_font, strings.clone_to_cstring("Move: A/D    Jump: Space/W/Up    Attack: J/X    Esc: pause", context.temp_allocator), 28, WINDOW_HEIGHT - 40, 18, COLOR_TEXT)
         ui_text(game.assets.ui_font, strings.clone_to_cstring("Reach the glowing arch at the end of the corridor", context.temp_allocator), 520, 56, 16, COLOR_MUTED)
     } else {
-        ui_text(game.assets.ui_font, strings.clone_to_cstring("Explore the high route, lower passages, and optional chambers", context.temp_allocator), 405, 56, 18, COLOR_MUTED)
+        ui_text(game.assets.ui_font, strings.clone_to_cstring("Jump into shafts, explore the lower rooms, and find a way back up", context.temp_allocator), 345, 56, 18, COLOR_MUTED)
         ui_text(game.assets.ui_font, strings.clone_to_cstring(level.description, context.temp_allocator), 28, WINDOW_HEIGHT - 40, 18, COLOR_TEXT)
     }
 
@@ -289,6 +320,63 @@ render_optional_room_door :: proc(x, ground_y: f32, accent: rl.Color) {
 	rl.DrawRectangle(i32(x-30), i32(ground_y-110), 60, 110, rl.Color{17, 15, 24, 230})
 	rl.DrawRectangleLinesEx({x-30, ground_y-110, 60, 110}, 4, accent)
 	rl.DrawRectangle(i32(x-20), i32(ground_y-100), 40, 100, rl.Color{48, 35, 44, 230})
+}
+
+render_upper_rooms :: proc(game: ^Game_State, ground_y: f32) {
+	theme := LEVELS[game.active_level].theme
+	wall_color := rl.Color{74, 58, 45, 255}
+	room_tint := rl.Color{24, 19, 30, 150}
+	accent := rl.Color{205, 164, 103, 255}
+	if theme == .CAVES {
+		wall_color = rl.Color{34, 48, 54, 255}
+		room_tint = rl.Color{13, 30, 45, 170}
+		accent = rl.Color{93, 164, 166, 255}
+	} else if theme == .DESERT_RUINS {
+		wall_color = rl.Color{105, 68, 43, 255}
+		room_tint = rl.Color{79, 45, 31, 145}
+		accent = rl.Color{237, 177, 105, 255}
+	}
+
+	for room_index in 0..<upper_room_count(game.active_level) {
+		room := upper_room_at(game.active_level, room_index)
+		width := room.end_x-room.start_x
+		rl.DrawRectangle(
+			i32(room.start_x),
+			i32(room.ceiling_y+18),
+			i32(width),
+			i32(room.floor_y-room.ceiling_y-18),
+			room_tint,
+		)
+		for x := room.start_x+64; x < room.end_x-32; x += 128 {
+			rl.DrawRectangle(i32(x), i32(room.ceiling_y+36), 6, i32(room.floor_y-room.ceiling_y-54), rl.Color{accent.r, accent.g, accent.b, 75})
+		}
+
+		render_themed_platform(game.assets, theme, {room.start_x, room.ceiling_y, width, 20})
+		render_themed_platform(game.assets, theme, {room.start_x, room.floor_y, width, 28})
+
+		support_x := room.start_x+32
+		support := rl.Rectangle{support_x, room.floor_y+24, 24, max_f32(0, ground_y-room.floor_y-24)}
+		rl.DrawRectangleRec(support, wall_color)
+		rl.DrawRectangleLinesEx(support, 2, accent)
+		for y := support.y+24; y < support.y+support.height; y += 28 {
+			rl.DrawLine(i32(support.x), i32(y), i32(support.x+support.width), i32(y), accent)
+		}
+
+		if room.closed_right {
+			right_wall := rl.Rectangle{room.end_x-20, room.ceiling_y+18, 20, room.floor_y-room.ceiling_y-18}
+			rl.DrawRectangleRec(right_wall, wall_color)
+			rl.DrawRectangleLinesEx(right_wall, 2, accent)
+			if room.boss_door {
+				render_optional_room_door(room.end_x-48, room.floor_y, accent)
+			}
+		} else {
+			rl.DrawRectangle(i32(room.end_x-8), i32(room.ceiling_y+22), 8, i32(room.floor_y-room.ceiling_y-22), accent)
+		}
+
+		entrance_wall_height := max_f32(0, room.floor_y-room.ceiling_y-96)
+		rl.DrawRectangle(i32(room.start_x), i32(room.ceiling_y+18), 18, i32(entrance_wall_height), wall_color)
+		rl.DrawRectangleLinesEx({room.start_x, room.ceiling_y, 18, entrance_wall_height+18}, 2, accent)
+	}
 }
 
 render_optional_room_boss_hud :: proc(game: ^Game_State) {
@@ -427,41 +515,77 @@ render_optional_room_boss_hud :: proc(game: ^Game_State) {
     	}
     }
 
-    render_level_ground :: proc(level_id: int, world_width, ground_y, view_bottom: f32) {
+    render_level_ground :: proc(level_id: int, world_width, ground_y, view_bottom: f32, optional_room: bool) {
     	color := rl.Color{21, 19, 39, 255}
     	top_color := rl.Color{108, 75, 158, 255}
+		room_wall_color := rl.Color{54, 43, 35, 255}
+		room_color := rl.Color{22, 18, 24, 245}
     	if LEVELS[level_id].theme == .RUINS {
     		color = rl.Color{113, 90, 60, 255}
     		top_color = rl.Color{217, 180, 110, 255}
+			room_wall_color = rl.Color{76, 59, 42, 255}
+			room_color = rl.Color{34, 26, 22, 245}
     	} else if LEVELS[level_id].theme == .DESERT_RUINS {
     		color = rl.Color{130, 79, 46, 255}
     		top_color = rl.Color{231, 177, 103, 255}
+			room_wall_color = rl.Color{92, 54, 35, 255}
+			room_color = rl.Color{48, 29, 22, 245}
     	} else if LEVELS[level_id].theme == .CAVES {
     		color = rl.Color{48, 37, 39, 255}
     		top_color = rl.Color{113, 82, 75, 255}
+			room_wall_color = rl.Color{26, 47, 55, 255}
+			room_color = rl.Color{13, 43, 59, 245}
     	}
+
+		if !optional_room {
+			for room_index in 0..<lower_room_count(level_id) {
+				room := lower_room_at(level_id, room_index)
+				room_height := LOWER_PASSAGE_FLOOR_Y-ground_y+24
+				rl.DrawRectangle(i32(room.start_x), i32(ground_y+18), i32(room.end_x-room.start_x), i32(room_height-18), room_color)
+				rl.DrawRectangle(i32(room.start_x), i32(ground_y), 24, i32(room_height), room_wall_color)
+				rl.DrawRectangle(i32(room.end_x-24), i32(ground_y), 24, i32(room_height), room_wall_color)
+				rl.DrawRectangleLinesEx({room.start_x, ground_y, room.end_x-room.start_x, room_height}, 2, top_color)
+				render_lower_room_shaft(room.entry_x, ground_y, LOWER_PASSAGE_FLOOR_Y, room_wall_color, top_color)
+				if room.exit_x > 0 {
+					render_lower_room_shaft(room.exit_x, ground_y, LOWER_PASSAGE_FLOOR_Y, room_wall_color, top_color)
+				}
+				if LEVELS[level_id].theme == .CAVES {
+					rl.DrawRectangle(i32(room.start_x+24), i32(ground_y+12), i32(room.end_x-room.start_x-48), 3, rl.Color{81, 183, 197, 200})
+				}
+			}
+		}
+
     	for x := f32(0); x < world_width; x += 24 {
     		width := min_f32(24, world_width-x)
-			if !level_has_ground_at(level_id, x+12) {
-				if level_has_lower_passage(level_id, x+12) {
-					tunnel_color := rl.Color{31, 24, 28, 255}
-					if LEVELS[level_id].theme == .CAVES {
-						tunnel_color = rl.Color{16, 58, 78, 248}
-					} else if LEVELS[level_id].theme == .DESERT_RUINS {
-						tunnel_color = rl.Color{82, 50, 37, 255}
-					}
-					rl.DrawRectangle(i32(x), i32(ground_y), i32(width), i32(LOWER_PASSAGE_FLOOR_Y-ground_y+24), tunnel_color)
-					rl.DrawRectangle(i32(x), i32(ground_y), i32(width), 4, top_color)
-					if LEVELS[level_id].theme == .CAVES {
-						rl.DrawRectangle(i32(x), i32(ground_y+12), i32(width), 2, rl.Color{91, 194, 203, 220})
-					}
+			x_center := x+width/2
+			room_index := -1
+			if !optional_room {
+				room_index = lower_room_index_at_x(level_id, x_center)
+			}
+			has_ground := optional_room || level_has_ground_at(level_id, x_center)
+			if room_index >= 0 {
+				if has_ground {
+					rl.DrawRectangle(i32(x), i32(ground_y), i32(width), 22, color)
+					rl.DrawRectangle(i32(x), i32(ground_y), i32(width), 5, top_color)
 				}
+				continue
+			}
+			if !has_ground {
 				continue
 			}
     		rl.DrawRectangle(i32(x), i32(ground_y), i32(width), i32(view_bottom-ground_y), color)
     		rl.DrawRectangle(i32(x), i32(ground_y), i32(width), 5, top_color)
     	}
     }
+
+	render_lower_room_shaft :: proc(x, ground_y, floor_y: f32, wall_color, accent: rl.Color) {
+		shaft_left := x-LOWER_SHAFT_HALF_WIDTH
+		shaft_right := x+LOWER_SHAFT_HALF_WIDTH
+		shaft_height := floor_y-ground_y+24
+		rl.DrawRectangle(i32(shaft_left-16), i32(ground_y), 16, i32(shaft_height), wall_color)
+		rl.DrawRectangle(i32(shaft_right), i32(ground_y), 16, i32(shaft_height), wall_color)
+		rl.DrawRectangleLinesEx({shaft_left-16, ground_y, shaft_right-shaft_left+32, shaft_height}, 2, accent)
+	}
 
     render_level_exit :: proc(level: Level_Data, ground_y: f32) {
     	exit_x := i32(level.bounds.width-120)

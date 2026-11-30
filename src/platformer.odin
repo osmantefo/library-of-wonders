@@ -50,6 +50,7 @@ update_platformer_player :: proc(game: ^Game_State, dt: f32) {
 
 	if player.action == .ROLL || player.action == .SLIDE {
 		player.action_time += dt
+		previous_x := player.position.x
 		action_speed := player.config.roll_speed
 		action_duration := player.config.roll_duration
 		if player.action == .SLIDE {
@@ -57,6 +58,8 @@ update_platformer_player :: proc(game: ^Game_State, dt: f32) {
 			action_duration = player.config.slide_duration
 		}
 		player.position.x += player.action_direction * action_speed * dt
+		resolve_lower_room_side_walls(player, previous_x, game.active_level)
+		resolve_upper_room_walls(player, previous_x, game.active_level)
 		player.grounded = true
 		player.velocity_y = 0
 		if player.action_time >= action_duration {
@@ -99,6 +102,7 @@ update_platformer_player :: proc(game: ^Game_State, dt: f32) {
 	}
 	jump_held := rl.IsKeyDown(.SPACE) || rl.IsKeyDown(.W) || rl.IsKeyDown(.UP)
 	player.velocity_y = apply_jump_cut(player.velocity_y, player.config.jump_speed, player.config.jump_cut_multiplier, jump_held)
+	previous_x := player.position.x
 	previous_y := player.position.y
 
 	if player.hurt_time <= 0 {
@@ -111,13 +115,22 @@ update_platformer_player :: proc(game: ^Game_State, dt: f32) {
 	}
 	player.position.x += player.knockback_x*dt
 	player.knockback_x = approach_zero(player.knockback_x, 900*dt)
+	resolve_lower_room_side_walls(player, previous_x, game.active_level)
+	resolve_upper_room_walls(player, previous_x, game.active_level)
 
 	player.grounded = false
 	player.velocity_y += player.config.gravity*dt
 	player.position.y += player.velocity_y*dt
-	ground_center := level_ground_y_for_level(game.active_level)-player.radius
-	if level_has_ground_at(game.active_level, player.position.x) && player.position.y >= ground_center {
-		player.position.y = ground_center
+	resolve_upper_room_ceiling(player, previous_y, game.active_level)
+	resolve_lower_room_ceiling(player, previous_y, game.active_level)
+	ground_y := level_ground_y_for_level(game.active_level)
+	previous_bottom := previous_y+player.radius
+	current_bottom := player.position.y+player.radius
+	if level_has_ground_at(game.active_level, player.position.x) &&
+	   player.velocity_y >= 0 &&
+	   previous_bottom <= ground_y &&
+	   current_bottom >= ground_y {
+		player.position.y = ground_y-player.radius
 		player.velocity_y = 0
 		player.grounded = true
 	} else {
