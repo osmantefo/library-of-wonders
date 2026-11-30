@@ -47,6 +47,7 @@ update_platformer_player :: proc(game: ^Game_State, dt: f32) {
 	jump_pressed := rl.IsKeyPressed(.SPACE) || rl.IsKeyPressed(.W) || rl.IsKeyPressed(.UP)
 	crouch_held := rl.IsKeyDown(.S) || rl.IsKeyDown(.DOWN)
 	attack_pressed := rl.IsKeyPressed(.J) || rl.IsKeyPressed(.X)
+	roll_movement_applied := false
 
 	if player.action == .ROLL || player.action == .SLIDE {
 		player.action_time += dt
@@ -58,17 +59,23 @@ update_platformer_player :: proc(game: ^Game_State, dt: f32) {
 			action_duration = player.config.slide_duration
 		}
 		player.position.x += player.action_direction * action_speed * dt
+		roll_movement_applied = true
 		resolve_lower_room_side_walls(player, previous_x, game.active_level)
-		resolve_upper_room_walls(player, previous_x, game.active_level)
-		player.grounded = true
-		player.velocity_y = 0
-		if player.action_time >= action_duration {
+		if !level_ground_blocks_player_at(game.active_level, player.position.x, player.radius) {
 			player.action = .NONE
 			player.action_time = 0
+			player.grounded = false
+		} else {
+			player.grounded = true
+			player.velocity_y = 0
+			if player.action_time >= action_duration {
+				player.action = .NONE
+				player.action_time = 0
+			}
+			player.position.x = clamp_f32(player.position.x, player.radius, play_area_width(game)-player.radius)
+			update_player_attack(game)
+			return
 		}
-		player.position.x = clamp_f32(player.position.x, player.radius, play_area_width(game)-player.radius)
-		update_player_attack(game)
-		return
 	}
 	if player.action == .PRAY {
 		if direction != 0 || jump_pressed || attack_pressed || crouch_held {
@@ -105,7 +112,7 @@ update_platformer_player :: proc(game: ^Game_State, dt: f32) {
 	previous_x := player.position.x
 	previous_y := player.position.y
 
-	if player.hurt_time <= 0 {
+	if player.hurt_time <= 0 && !roll_movement_applied {
 		move_speed := player.speed
 		player.is_crouching = player.grounded && crouch_held
 		if player.is_crouching {
@@ -116,17 +123,15 @@ update_platformer_player :: proc(game: ^Game_State, dt: f32) {
 	player.position.x += player.knockback_x*dt
 	player.knockback_x = approach_zero(player.knockback_x, 900*dt)
 	resolve_lower_room_side_walls(player, previous_x, game.active_level)
-	resolve_upper_room_walls(player, previous_x, game.active_level)
 
 	player.grounded = false
 	player.velocity_y += player.config.gravity*dt
 	player.position.y += player.velocity_y*dt
-	resolve_upper_room_ceiling(player, previous_y, game.active_level)
 	resolve_lower_room_ceiling(player, previous_y, game.active_level)
 	ground_y := level_ground_y_for_level(game.active_level)
 	previous_bottom := previous_y+player.radius
 	current_bottom := player.position.y+player.radius
-	if level_has_ground_at(game.active_level, player.position.x) &&
+	if level_ground_blocks_player_at(game.active_level, player.position.x, player.radius) &&
 	   player.velocity_y >= 0 &&
 	   previous_bottom <= ground_y &&
 	   current_bottom >= ground_y {

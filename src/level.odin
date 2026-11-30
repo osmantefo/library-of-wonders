@@ -34,14 +34,14 @@ Level_Theme :: enum {
 
 LEVELS := []Level_Data{
     {name = "The Clockwork Orchard", description = "Explore the old corridor, its buried passages, and a sealed guardian chamber.", spawn = {120, 0}, bounds = {0, 0, 8500, 720}, theme = .CORRIDOR},
-    {name = "The Buried Kingdom", description = "Cross high sandstone galleries and explore long passages beneath the dunes.", spawn = {120, 0}, bounds = {0, 0, 7200, 720}, theme = .DESERT_RUINS},
-    {name = "Atlas of Empires", description = "Climb forgotten galleries and uncover a buried route through the empire.", spawn = {120, 0}, bounds = {0, 0, 7600, 720}, theme = .RUINS},
-    {name = "The Cartographer's Chronicle", description = "Follow broken map galleries above deep ruins and branching catacombs.", spawn = {120, 0}, bounds = {0, 0, 8400, 720}, theme = .RUINS},
-    {name = "Field Guide to Impossible Beasts", description = "Explore an underground cavern with high ledges and drowned passages.", spawn = {780, 0}, bounds = {0, 0, 9000, 720}, theme = .CAVES},
-    {name = "The Greenhouse at World's End", description = "Search a vast grotto across layered ledges and deep water-cut passages.", spawn = {780, 0}, bounds = {0, 0, 9600, 720}, theme = .CAVES},
+    {name = "The Buried Kingdom", description = "Cross sandstone ruins and explore long passages beneath the dunes.", spawn = {120, 0}, bounds = {0, 0, 7200, 720}, theme = .DESERT_RUINS},
+    {name = "Atlas of Empires", description = "Explore forgotten ruins and uncover a buried route through the empire.", spawn = {120, 0}, bounds = {0, 0, 7600, 720}, theme = .RUINS},
+    {name = "The Cartographer's Chronicle", description = "Follow broken galleries and branching catacombs beneath the ruins.", spawn = {120, 0}, bounds = {0, 0, 8400, 720}, theme = .RUINS},
+    {name = "Field Guide to Impossible Beasts", description = "Explore an underground cavern and its drowned passages.", spawn = {780, 0}, bounds = {0, 0, 9000, 720}, theme = .CAVES},
+    {name = "The Greenhouse at World's End", description = "Search a vast grotto and its deep, water-cut passages.", spawn = {780, 0}, bounds = {0, 0, 9600, 720}, theme = .CAVES},
 }
 
-OPTIONAL_ROOM_ENTRANCES :: [6]f32{5700, 3540, 2920, 3240, 3420, 3650}
+OPTIONAL_ROOM_ENTRANCES :: [6]f32{5700, 0, 0, 0, 0, 0}
 
 update_level :: proc(game: ^Game_State, dt: f32) {
     if rl.IsKeyPressed(.ESCAPE) {
@@ -128,13 +128,12 @@ is_near_optional_room_entrance :: proc(game: ^Game_State) -> bool {
 	   abs_f32(game.player.position.y-(level_ground_y_for_level(game.active_level)-game.player.radius)) <= 32 {
 		return true
 	}
-	for room_index in 0..<upper_room_count(game.active_level) {
-		room := upper_room_at(game.active_level, room_index)
-		door_x := room.end_x-48
-		if room.boss_door &&
+	for room_index in 0..<lower_room_count(game.active_level) {
+		room := lower_room_at(game.active_level, room_index)
+		if room.secret_door_x > 0 &&
 		   game.player.grounded &&
-		   abs_f32(game.player.position.x-door_x) <= 56 &&
-		   abs_f32(game.player.position.y-(room.floor_y-game.player.radius)) <= 32 {
+		   abs_f32(game.player.position.x-room.secret_door_x) <= LOWER_ROOM_DOOR_HALF_WIDTH+24 &&
+		   abs_f32(game.player.position.y-(LOWER_PASSAGE_FLOOR_Y-game.player.radius)) <= 32 {
 			return true
 		}
 	}
@@ -224,7 +223,7 @@ render_level :: proc(game: ^Game_State) {
 	} else {
 		render_level_background(game, level, view_y, view_height)
     	render_level_ground(game.active_level, level.bounds.width, ground_y, view_bottom, false)
-		render_upper_rooms(game, ground_y)
+		render_lower_room_secret_doors(game)
 		if level.theme == .CAVES {
 			render_cave_props(game, level)
 		}
@@ -260,12 +259,16 @@ render_level :: proc(game: ^Game_State) {
 			render_optional_room_boss_hud(game)
 		}
 	} else if is_near_optional_room_entrance(game) {
-		ui_text(game.assets.ui_font, strings.clone_to_cstring("E - ENTER THE OPTIONAL GUARDIAN CHAMBER", context.temp_allocator), 430, 56, 18, COLOR_ACCENT)
+		prompt := "E - ENTER THE OPTIONAL GUARDIAN CHAMBER"
+		if game.active_level != 0 {
+			prompt = "E - OPEN THE HIDDEN PASSAGE DOOR"
+		}
+		ui_text(game.assets.ui_font, strings.clone_to_cstring(prompt, context.temp_allocator), 430, 56, 18, COLOR_ACCENT)
 	} else if level.theme == .CORRIDOR {
         ui_text(game.assets.ui_font, strings.clone_to_cstring("Move: A/D    Jump: Space/W/Up    Attack: J/X    Esc: pause", context.temp_allocator), 28, WINDOW_HEIGHT - 40, 18, COLOR_TEXT)
         ui_text(game.assets.ui_font, strings.clone_to_cstring("Reach the glowing arch at the end of the corridor", context.temp_allocator), 520, 56, 16, COLOR_MUTED)
     } else {
-        ui_text(game.assets.ui_font, strings.clone_to_cstring("Jump into shafts, explore the lower rooms, and find a way back up", context.temp_allocator), 345, 56, 18, COLOR_MUTED)
+        ui_text(game.assets.ui_font, strings.clone_to_cstring("Explore the lower passages and search for hidden doors", context.temp_allocator), 345, 56, 18, COLOR_MUTED)
         ui_text(game.assets.ui_font, strings.clone_to_cstring(level.description, context.temp_allocator), 28, WINDOW_HEIGHT - 40, 18, COLOR_TEXT)
     }
 
@@ -313,70 +316,37 @@ render_optional_room_entrance :: proc(game: ^Game_State, ground_y: f32) {
 	}
 	entrances := OPTIONAL_ROOM_ENTRANCES
 	x := entrances[game.active_level]
-	render_optional_room_door(x, ground_y, rl.Color{230, 189, 112, 255})
+	if x > 0 {
+		render_optional_room_door(x, ground_y, rl.Color{230, 189, 112, 255})
+	}
+}
+
+render_lower_room_secret_doors :: proc(game: ^Game_State) {
+	if game.player.position.y <= level_ground_y_for_level(game.active_level) {
+		return
+	}
+	for room_index in 0..<lower_room_count(game.active_level) {
+		room := lower_room_at(game.active_level, room_index)
+		if room.secret_door_x <= 0 ||
+		   abs_f32(game.player.position.x-room.secret_door_x) > 180 {
+			continue
+		}
+		accent := rl.Color{111, 92, 70, 95}
+		if LEVELS[game.active_level].theme == .CAVES {
+			accent = rl.Color{80, 129, 139, 110}
+		} else if LEVELS[game.active_level].theme == .DESERT_RUINS {
+			accent = rl.Color{153, 111, 75, 105}
+		}
+		door_y := LOWER_PASSAGE_FLOOR_Y
+		rl.DrawRectangle(i32(room.secret_door_x-30), i32(door_y-110), 60, 110, rl.Color{16, 16, 20, 90})
+		rl.DrawRectangleLinesEx({room.secret_door_x-30, door_y-110, 60, 110}, 3, accent)
+	}
 }
 
 render_optional_room_door :: proc(x, ground_y: f32, accent: rl.Color) {
 	rl.DrawRectangle(i32(x-30), i32(ground_y-110), 60, 110, rl.Color{17, 15, 24, 230})
 	rl.DrawRectangleLinesEx({x-30, ground_y-110, 60, 110}, 4, accent)
 	rl.DrawRectangle(i32(x-20), i32(ground_y-100), 40, 100, rl.Color{48, 35, 44, 230})
-}
-
-render_upper_rooms :: proc(game: ^Game_State, ground_y: f32) {
-	theme := LEVELS[game.active_level].theme
-	wall_color := rl.Color{74, 58, 45, 255}
-	room_tint := rl.Color{24, 19, 30, 150}
-	accent := rl.Color{205, 164, 103, 255}
-	if theme == .CAVES {
-		wall_color = rl.Color{34, 48, 54, 255}
-		room_tint = rl.Color{13, 30, 45, 170}
-		accent = rl.Color{93, 164, 166, 255}
-	} else if theme == .DESERT_RUINS {
-		wall_color = rl.Color{105, 68, 43, 255}
-		room_tint = rl.Color{79, 45, 31, 145}
-		accent = rl.Color{237, 177, 105, 255}
-	}
-
-	for room_index in 0..<upper_room_count(game.active_level) {
-		room := upper_room_at(game.active_level, room_index)
-		width := room.end_x-room.start_x
-		rl.DrawRectangle(
-			i32(room.start_x),
-			i32(room.ceiling_y+18),
-			i32(width),
-			i32(room.floor_y-room.ceiling_y-18),
-			room_tint,
-		)
-		for x := room.start_x+64; x < room.end_x-32; x += 128 {
-			rl.DrawRectangle(i32(x), i32(room.ceiling_y+36), 6, i32(room.floor_y-room.ceiling_y-54), rl.Color{accent.r, accent.g, accent.b, 75})
-		}
-
-		render_themed_platform(game.assets, theme, {room.start_x, room.ceiling_y, width, 20})
-		render_themed_platform(game.assets, theme, {room.start_x, room.floor_y, width, 28})
-
-		support_x := room.start_x+32
-		support := rl.Rectangle{support_x, room.floor_y+24, 24, max_f32(0, ground_y-room.floor_y-24)}
-		rl.DrawRectangleRec(support, wall_color)
-		rl.DrawRectangleLinesEx(support, 2, accent)
-		for y := support.y+24; y < support.y+support.height; y += 28 {
-			rl.DrawLine(i32(support.x), i32(y), i32(support.x+support.width), i32(y), accent)
-		}
-
-		if room.closed_right {
-			right_wall := rl.Rectangle{room.end_x-20, room.ceiling_y+18, 20, room.floor_y-room.ceiling_y-18}
-			rl.DrawRectangleRec(right_wall, wall_color)
-			rl.DrawRectangleLinesEx(right_wall, 2, accent)
-			if room.boss_door {
-				render_optional_room_door(room.end_x-48, room.floor_y, accent)
-			}
-		} else {
-			rl.DrawRectangle(i32(room.end_x-8), i32(room.ceiling_y+22), 8, i32(room.floor_y-room.ceiling_y-22), accent)
-		}
-
-		entrance_wall_height := max_f32(0, room.floor_y-room.ceiling_y-96)
-		rl.DrawRectangle(i32(room.start_x), i32(room.ceiling_y+18), 18, i32(entrance_wall_height), wall_color)
-		rl.DrawRectangleLinesEx({room.start_x, room.ceiling_y, 18, entrance_wall_height+18}, 2, accent)
-	}
 }
 
 render_optional_room_boss_hud :: proc(game: ^Game_State) {
@@ -542,13 +512,8 @@ render_optional_room_boss_hud :: proc(game: ^Game_State) {
 				room := lower_room_at(level_id, room_index)
 				room_height := LOWER_PASSAGE_FLOOR_Y-ground_y+24
 				rl.DrawRectangle(i32(room.start_x), i32(ground_y+18), i32(room.end_x-room.start_x), i32(room_height-18), room_color)
-				rl.DrawRectangle(i32(room.start_x), i32(ground_y), 24, i32(room_height), room_wall_color)
-				rl.DrawRectangle(i32(room.end_x-24), i32(ground_y), 24, i32(room_height), room_wall_color)
-				rl.DrawRectangleLinesEx({room.start_x, ground_y, room.end_x-room.start_x, room_height}, 2, top_color)
-				render_lower_room_shaft(room.entry_x, ground_y, LOWER_PASSAGE_FLOOR_Y, room_wall_color, top_color)
-				if room.exit_x > 0 {
-					render_lower_room_shaft(room.exit_x, ground_y, LOWER_PASSAGE_FLOOR_Y, room_wall_color, top_color)
-				}
+				rl.DrawRectangle(i32(room.start_x), i32(ground_y+18), 24, i32(room_height-18), room_wall_color)
+				rl.DrawRectangle(i32(room.end_x-24), i32(ground_y+18), 24, i32(room_height-18), room_wall_color)
 				if LEVELS[level_id].theme == .CAVES {
 					rl.DrawRectangle(i32(room.start_x+24), i32(ground_y+12), i32(room.end_x-room.start_x-48), 3, rl.Color{81, 183, 197, 200})
 				}
@@ -577,15 +542,6 @@ render_optional_room_boss_hud :: proc(game: ^Game_State) {
     		rl.DrawRectangle(i32(x), i32(ground_y), i32(width), 5, top_color)
     	}
     }
-
-	render_lower_room_shaft :: proc(x, ground_y, floor_y: f32, wall_color, accent: rl.Color) {
-		shaft_left := x-LOWER_SHAFT_HALF_WIDTH
-		shaft_right := x+LOWER_SHAFT_HALF_WIDTH
-		shaft_height := floor_y-ground_y+24
-		rl.DrawRectangle(i32(shaft_left-16), i32(ground_y), 16, i32(shaft_height), wall_color)
-		rl.DrawRectangle(i32(shaft_right), i32(ground_y), 16, i32(shaft_height), wall_color)
-		rl.DrawRectangleLinesEx({shaft_left-16, ground_y, shaft_right-shaft_left+32, shaft_height}, 2, accent)
-	}
 
     render_level_exit :: proc(level: Level_Data, ground_y: f32) {
     	exit_x := i32(level.bounds.width-120)

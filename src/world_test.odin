@@ -24,8 +24,8 @@ test_player_config_loads_from_data_file :: proc(t: ^testing.T) {
     testing.expect(t, config.slide_speed > config.move_speed && config.slide_duration > 0)
     jump_apex_height := config.jump_speed * config.jump_speed / (2 * config.gravity)
     jump_airtime := 2 * config.jump_speed / config.gravity
-    testing.expect(t, jump_apex_height >= 300)
-    testing.expect(t, jump_airtime >= 1.5)
+    testing.expect(t, jump_apex_height >= 110 && jump_apex_height <= 130)
+    testing.expect(t, jump_airtime >= 0.8 && jump_airtime <= 0.95)
     testing.expect(t, config.attack_frame_count > 0 && config.attack_range > 0)
 }
 
@@ -34,9 +34,9 @@ test_jump_buffer_coyote_time_and_variable_jump_helpers :: proc(t: ^testing.T) {
 	testing.expect_value(t, can_start_buffered_jump(false, 0.1, 0.1), true)
 	testing.expect_value(t, can_start_buffered_jump(false, 0, 0.1), false)
 	testing.expect_value(t, can_start_buffered_jump(true, 0, 0), false)
-	testing.expect_value(t, apply_jump_cut(-850, 850, 0.48, false), -408.0)
-	testing.expect_value(t, apply_jump_cut(-850, 850, 0.48, true), -850.0)
-	testing.expect_value(t, apply_jump_cut(220, 850, 0.48, false), 220.0)
+	testing.expect(t, abs_f32(apply_jump_cut(-560, 560, 0.68, false)+380.8) < 0.001)
+	testing.expect_value(t, apply_jump_cut(-560, 560, 0.68, true), -560.0)
+	testing.expect_value(t, apply_jump_cut(220, 560, 0.68, false), 220.0)
 }
 
 @(test)
@@ -547,7 +547,7 @@ test_halls_have_three_floors_and_open_books :: proc(t: ^testing.T) {
             	testing.expect_value(t, LEVELS[0].bounds.width, 8500.0)
             	testing.expect_value(t, LEVELS[1].bounds.width, 7200.0)
             	testing.expect_value(t, level_platform_count(0), 22)
-            	testing.expect_value(t, level_platform_count(1), 28)
+            	testing.expect_value(t, level_platform_count(1), 22)
             	testing.expect(t, !level_has_ground_at(0, 5100))
             	testing.expect(t, !level_has_ground_at(1, 1800))
             	testing.expect(t, !level_has_ground_at(1, 3400))
@@ -562,9 +562,9 @@ test_halls_have_three_floors_and_open_books :: proc(t: ^testing.T) {
             @(test)
             test_new_level_platforms_and_ground_gaps_are_in_bounds :: proc(t: ^testing.T) {
             	for level_id in 1..<6 {
-            		expected_platform_count := 28
+            		expected_platform_count := 22
             		if level_id >= 4 {
-            			expected_platform_count = 31
+            			expected_platform_count = 25
             		}
             		testing.expect_value(t, level_platform_count(level_id), expected_platform_count)
             		testing.expect_value(t, level_support_y_for_level(level_id, 100), level_ground_y_for_level(level_id))
@@ -575,8 +575,8 @@ test_halls_have_three_floors_and_open_books :: proc(t: ^testing.T) {
             	testing.expect(t, !level_has_ground_at(3, 1900))
             	testing.expect(t, !level_has_ground_at(4, 1800))
             	testing.expect(t, !level_has_ground_at(5, 6600))
-            	testing.expect_value(t, level_support_y_for_level(2, 1500), 300.0)
-            	testing.expect_value(t, level_support_y_for_level(4, 1550), 260.0)
+            	testing.expect_value(t, level_support_y_for_level(2, 1500), 390.0)
+            	testing.expect_value(t, level_support_y_for_level(4, 1550), 350.0)
             	testing.expect(t, level_has_lower_passage(1, 1800))
             	testing.expect(t, level_has_lower_passage(2, 2000))
             	testing.expect(t, level_has_lower_passage(3, 6000))
@@ -601,6 +601,12 @@ test_halls_have_three_floors_and_open_books :: proc(t: ^testing.T) {
             			room := lower_room_at(level_id, room_index)
             			support_y := level_support_y_for_level(level_id, room.entry_x)
             			testing.expect(t, !level_has_ground_at(level_id, room.entry_x))
+            			testing.expect_value(t, level_ground_blocks_player_at(level_id, room.entry_x, 13), false)
+            			testing.expect_value(
+            				t,
+            				level_ground_blocks_player_at(level_id, room.entry_x+LOWER_SHAFT_HALF_WIDTH-1, 13),
+            				true,
+            			)
             			testing.expect_value(t, support_y, LOWER_PASSAGE_FLOOR_Y)
 
             			player := Player{
@@ -619,6 +625,10 @@ test_halls_have_three_floors_and_open_books :: proc(t: ^testing.T) {
             			player.position = {room.entry_x, 540}
             			player.velocity_y = -100
             			testing.expect_value(t, resolve_lower_room_ceiling(&player, previous_y, level_id), false)
+
+            			player.position = {room.entry_x+LOWER_SHAFT_HALF_WIDTH-1, 540}
+            			player.velocity_y = -100
+            			testing.expect_value(t, resolve_lower_room_ceiling(&player, previous_y, level_id), true)
             		}
             	}
             }
@@ -641,7 +651,7 @@ test_halls_have_three_floors_and_open_books :: proc(t: ^testing.T) {
             	game := Game_State{
             		active_level = 2,
             		player = Player{
-            			position = {3852, 257},
+            			position = {5500, LOWER_PASSAGE_FLOOR_Y-13},
             			radius = 13,
             			health = 40,
             			max_health = 100,
@@ -679,7 +689,7 @@ test_halls_have_three_floors_and_open_books :: proc(t: ^testing.T) {
             	testing.expect_value(t, game.level_run.enemy_count, 1)
             	testing.expect_value(t, game.level_run.enemies[0].type_id, Creature_Type.GOBLIN)
             	testing.expect_value(t, game.level_run.enemies[0].health, 2)
-            	testing.expect_value(t, game.player.position.x, 3852.0)
+            	testing.expect_value(t, game.player.position.x, 5500.0)
             	testing.expect_value(t, game.level_run.enemy_count, 1)
             	enter_optional_room(&game)
             	testing.expect_value(t, game.level_run.enemy_count, 0)
