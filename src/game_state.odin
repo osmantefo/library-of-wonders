@@ -130,7 +130,7 @@ render_game :: proc(game: ^Game_State) {
         render_level(game)
         render_pause_menu(game)
     case .LEVEL_RESULTS:
-        render_level(game)
+		rl.ClearBackground(rl.Color{27, 24, 43, 255})
         render_level_results(game)
     }
 }

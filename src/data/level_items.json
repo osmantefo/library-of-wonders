@@ -1,0 +1,22 @@
+{
+  "obelisk_frame_width": 190,
+  "obelisk_frame_height": 240,
+  "obelisk_effect_frame_width": 190,
+  "obelisk_effect_frame_height": 380,
+  "obelisk_frame_count": 14,
+  "obelisk_effect_frame_duration": 0.08,
+  "obelisk_exit_width": 122.0,
+  "obelisk_exit_height": 154.0,
+  "obelisk_interaction_radius": 112.0,
+  "obelisk_shake_amplitude": 4.5,
+  "obelisk_shake_frequency": 42.0,
+  "scroll_source_x": 164.0,
+  "scroll_closed_source_y": 0.0,
+  "scroll_open_source_y": 36.0,
+  "scroll_source_width": 16.0,
+  "scroll_source_height": 16.0,
+  "scroll_scale": 4.0,
+  "scroll_bob_amplitude": 2.5,
+  "scroll_bob_frequency": 2.8,
+  "scroll_interaction_radius": 76.0
+}

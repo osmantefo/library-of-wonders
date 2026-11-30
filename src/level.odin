@@ -41,9 +41,14 @@ LEVELS := []Level_Data{
     {name = "The Greenhouse at World's End", description = "Search a vast grotto and its deep, water-cut passages.", spawn = {780, 0}, bounds = {0, 0, 9600, 720}, theme = .CAVES},
 }
 
-OPTIONAL_ROOM_ENTRANCES :: [6]f32{5700, 0, 0, 0, 0, 0}
+OPTIONAL_ROOM_ENTRANCES :: [6]f32{5800, 0, 0, 0, 0, 0}
 
 update_level :: proc(game: ^Game_State, dt: f32) {
+	if game.level_run.exit_activated {
+		update_level_exit_transition(game, dt)
+		return
+	}
+
     if rl.IsKeyPressed(.ESCAPE) {
         game.pause_choice = 0
         game.screen = .PAUSED
@@ -55,9 +60,14 @@ update_level :: proc(game: ^Game_State, dt: f32) {
 			if game.player.position.x <= 150 {
 				leave_optional_room(game)
 			}
+		} else if is_near_level_exit(game) {
+			start_level_exit_transition(game)
 		} else if is_near_optional_room_entrance(game) {
 			enter_optional_room(game)
 		}
+	}
+	if game.level_run.exit_activated {
+		return
 	}
 
     update_platformer_player(game, dt)
@@ -99,9 +109,46 @@ update_level :: proc(game: ^Game_State, dt: f32) {
 
 	complete_optional_room_if_defeated(game)
 
-    if !game.level_run.in_optional_room && game.player.position.x >= level.bounds.width - 90 {
-        complete_level(game)
-    }
+}
+
+level_exit_center_x :: proc(level_id: int) -> f32 {
+	return LEVELS[level_id].bounds.width-82
+}
+
+is_near_level_exit :: proc(game: ^Game_State) -> bool {
+	if game.active_level < 0 ||
+	   game.active_level >= len(LEVELS) ||
+	   game.level_run.in_optional_room ||
+	   !game.player.grounded {
+		return false
+	}
+	config := game.assets.level_item_config
+	return abs_f32(game.player.position.x-level_exit_center_x(game.active_level)) <= config.obelisk_interaction_radius &&
+	       abs_f32(game.player.position.y-(level_ground_y_for_level(game.active_level)-game.player.radius)) <= 32
+}
+
+start_level_exit_transition :: proc(game: ^Game_State) {
+	if game.level_run.exit_activated || !is_near_level_exit(game) {
+		return
+	}
+	game.level_run.exit_activated = true
+	game.level_run.exit_animation_time = 0
+	game.player.velocity_y = 0
+	game.player.grounded = true
+	game.player.is_moving = false
+	game.player.is_attacking = false
+	game.player.attack_time = 0
+	game.player.action = .NONE
+	game.player.action_time = 0
+	game.player.knockback_x = 0
+}
+
+update_level_exit_transition :: proc(game: ^Game_State, dt: f32) {
+	game.level_run.exit_animation_time += dt
+	config := game.assets.level_item_config
+	if game.level_run.exit_animation_time >= f32(config.obelisk_frame_count)*config.obelisk_effect_frame_duration {
+		complete_level(game)
+	}
 }
 
 complete_optional_room_if_defeated :: proc(game: ^Game_State) {
@@ -122,9 +169,10 @@ is_near_optional_room_entrance :: proc(game: ^Game_State) -> bool {
 	}
 	entrances := OPTIONAL_ROOM_ENTRANCES
 	entrance_x := entrances[game.active_level]
+	scroll_radius := game.assets.level_item_config.scroll_interaction_radius
 	if entrance_x > 0 &&
 	   game.player.grounded &&
-	   abs_f32(game.player.position.x-entrance_x) <= 68 &&
+	   abs_f32(game.player.position.x-entrance_x) <= scroll_radius &&
 	   abs_f32(game.player.position.y-(level_ground_y_for_level(game.active_level)-game.player.radius)) <= 32 {
 		return true
 	}
@@ -132,7 +180,7 @@ is_near_optional_room_entrance :: proc(game: ^Game_State) -> bool {
 		room := lower_room_at(game.active_level, room_index)
 		if room.secret_door_x > 0 &&
 		   game.player.grounded &&
-		   abs_f32(game.player.position.x-room.secret_door_x) <= LOWER_ROOM_DOOR_HALF_WIDTH+24 &&
+		   abs_f32(game.player.position.x-room.secret_door_x) <= game.assets.level_item_config.scroll_interaction_radius &&
 		   abs_f32(game.player.position.y-(LOWER_PASSAGE_FLOOR_Y-game.player.radius)) <= 32 {
 			return true
 		}
@@ -223,7 +271,6 @@ render_level :: proc(game: ^Game_State) {
 	} else {
 		render_level_background(game, level, view_y, view_height)
     	render_level_ground(game.active_level, level.bounds.width, ground_y, view_bottom, false)
-		render_lower_room_secret_doors(game)
 		if level.theme == .CAVES {
 			render_cave_props(game, level)
 		}
@@ -234,8 +281,6 @@ render_level :: proc(game: ^Game_State) {
 			}
 		}
 		render_level_checkpoints(game)
-		render_level_exit(level, ground_y)
-		render_optional_room_entrance(game, ground_y)
 	}
 	render_level_platforms(game)
 	render_enemies(game)
@@ -246,6 +291,11 @@ render_level :: proc(game: ^Game_State) {
 		render_corridor_layer(game.assets.corridor_foreground, 224, level.bounds.width, view_y, view_height)
 	} else if level.theme == .CAVES {
 		render_cave_foreground(game, view_y, view_height)
+	}
+	if !game.level_run.in_optional_room {
+		render_level_exit(game, ground_y)
+		render_optional_room_entrance(game)
+		render_lower_room_secret_doors(game)
 	}
     rl.EndMode2D()
 
@@ -258,6 +308,8 @@ render_level :: proc(game: ^Game_State) {
 			ui_text(game.assets.ui_font, strings.clone_to_cstring("OPTIONAL GUARDIAN CHAMBER  |  E - EXIT AT THE LEFT ARCH", context.temp_allocator), 330, 56, 18, COLOR_TEXT)
 			render_optional_room_boss_hud(game)
 		}
+	} else if is_near_level_exit(game) && !game.level_run.exit_activated {
+		ui_text(game.assets.ui_font, strings.clone_to_cstring("E - ACTIVATE THE OBELISK", context.temp_allocator), 470, 56, 18, COLOR_ACCENT)
 	} else if is_near_optional_room_entrance(game) {
 		prompt := "E - ENTER THE OPTIONAL GUARDIAN CHAMBER"
 		if game.active_level != 0 {
@@ -266,9 +318,9 @@ render_level :: proc(game: ^Game_State) {
 		ui_text(game.assets.ui_font, strings.clone_to_cstring(prompt, context.temp_allocator), 430, 56, 18, COLOR_ACCENT)
 	} else if level.theme == .CORRIDOR {
         ui_text(game.assets.ui_font, strings.clone_to_cstring("Move: A/D    Jump: Space/W/Up    Attack: J/X    Esc: pause", context.temp_allocator), 28, WINDOW_HEIGHT - 40, 18, COLOR_TEXT)
-        ui_text(game.assets.ui_font, strings.clone_to_cstring("Reach the glowing arch at the end of the corridor", context.temp_allocator), 520, 56, 16, COLOR_MUTED)
+        ui_text(game.assets.ui_font, strings.clone_to_cstring("Reach the obelisk and press E to leave the book", context.temp_allocator), 500, 56, 16, COLOR_MUTED)
     } else {
-        ui_text(game.assets.ui_font, strings.clone_to_cstring("Explore the lower passages and search for hidden doors", context.temp_allocator), 345, 56, 18, COLOR_MUTED)
+        ui_text(game.assets.ui_font, strings.clone_to_cstring("Explore the passages, then reach the obelisk to leave", context.temp_allocator), 345, 56, 18, COLOR_MUTED)
         ui_text(game.assets.ui_font, strings.clone_to_cstring(level.description, context.temp_allocator), 28, WINDOW_HEIGHT - 40, 18, COLOR_TEXT)
     }
 
@@ -310,37 +362,47 @@ render_optional_room_frame :: proc(game: ^Game_State, ground_y: f32) {
 	render_optional_room_door(72, ground_y, accent)
 }
 
-render_optional_room_entrance :: proc(game: ^Game_State, ground_y: f32) {
+render_optional_room_entrance :: proc(game: ^Game_State) {
 	if game.active_level < 0 || game.active_level >= len(OPTIONAL_ROOM_ENTRANCES) {
 		return
 	}
 	entrances := OPTIONAL_ROOM_ENTRANCES
 	x := entrances[game.active_level]
 	if x > 0 {
-		render_optional_room_door(x, ground_y, rl.Color{230, 189, 112, 255})
+		render_scroll_door(game, x, level_ground_y_for_level(game.active_level))
 	}
 }
 
 render_lower_room_secret_doors :: proc(game: ^Game_State) {
-	if game.player.position.y <= level_ground_y_for_level(game.active_level) {
-		return
-	}
 	for room_index in 0..<lower_room_count(game.active_level) {
 		room := lower_room_at(game.active_level, room_index)
-		if room.secret_door_x <= 0 ||
-		   abs_f32(game.player.position.x-room.secret_door_x) > 180 {
+		if room.secret_door_x <= 0 {
 			continue
 		}
-		accent := rl.Color{111, 92, 70, 95}
-		if LEVELS[game.active_level].theme == .CAVES {
-			accent = rl.Color{80, 129, 139, 110}
-		} else if LEVELS[game.active_level].theme == .DESERT_RUINS {
-			accent = rl.Color{153, 111, 75, 105}
-		}
-		door_y := LOWER_PASSAGE_FLOOR_Y
-		rl.DrawRectangle(i32(room.secret_door_x-30), i32(door_y-110), 60, 110, rl.Color{16, 16, 20, 90})
-		rl.DrawRectangleLinesEx({room.secret_door_x-30, door_y-110, 60, 110}, 3, accent)
+		render_scroll_door(game, room.secret_door_x, LOWER_PASSAGE_FLOOR_Y)
 	}
+}
+
+render_scroll_door :: proc(game: ^Game_State, x, floor_y: f32) {
+	config := game.assets.level_item_config
+	near := game.player.grounded &&
+	        abs_f32(game.player.position.x-x) <= config.scroll_interaction_radius &&
+	        abs_f32(game.player.position.y-(floor_y-game.player.radius)) <= 32
+	source_y := config.scroll_closed_source_y
+	if near {
+		source_y = config.scroll_open_source_y
+	}
+	width := config.scroll_source_width*config.scroll_scale
+	height := config.scroll_source_height*config.scroll_scale
+	bob := f32(math.sin(game.level_run.animation_time*config.scroll_bob_frequency+ x*0.01))*config.scroll_bob_amplitude
+	source := rl.Rectangle{
+		config.scroll_source_x,
+		source_y,
+		config.scroll_source_width,
+		config.scroll_source_height,
+	}
+	destination := rl.Rectangle{x-width/2, floor_y-height+bob, width, height}
+	rl.DrawTexturePro(game.assets.tiny_library_assets, source, destination, {0, 0}, 0, rl.WHITE)
 }
 
 render_optional_room_door :: proc(x, ground_y: f32, accent: rl.Color) {
@@ -543,24 +605,47 @@ render_optional_room_boss_hud :: proc(game: ^Game_State) {
     	}
     }
 
-    render_level_exit :: proc(level: Level_Data, ground_y: f32) {
-    	exit_x := i32(level.bounds.width-120)
-    	fill := rl.Color{17, 12, 35, 230}
-    	border := COLOR_GOLD
-    	if level.theme == .RUINS {
-    		fill = rl.Color{115, 82, 51, 230}
-    		border = rl.Color{246, 205, 132, 255}
-    	} else if level.theme == .DESERT_RUINS {
-    		fill = rl.Color{126, 74, 42, 235}
-    		border = rl.Color{249, 191, 111, 255}
-    	} else if level.theme == .CAVES {
-    		fill = rl.Color{37, 27, 38, 230}
-    		border = rl.Color{180, 150, 189, 255}
-    	}
-    	rl.DrawRectangle(exit_x, i32(ground_y-154), 76, 154, fill)
-    	rl.DrawRectangleLines(exit_x, i32(ground_y-154), 76, 154, border)
-    	rl.DrawRectangle(exit_x+12, i32(ground_y-142), 52, 142, rl.Color{81, 56, 120, 230})
-    	rl.DrawCircle(exit_x+58, i32(ground_y-77), 3, border)
+    render_level_exit :: proc(game: ^Game_State, ground_y: f32) {
+		config := game.assets.level_item_config
+		center_x := level_exit_center_x(game.active_level)
+		shake_x := f32(0)
+		frame := int(game.level_run.animation_time*6) % config.obelisk_frame_count
+		if game.level_run.exit_activated {
+			shake_x = f32(math.sin(game.level_run.exit_animation_time*config.obelisk_shake_frequency))*config.obelisk_shake_amplitude
+			frame = int(game.level_run.exit_animation_time/config.obelisk_effect_frame_duration)
+			frame = min_int(frame, config.obelisk_frame_count-1)
+		}
+		source := rl.Rectangle{
+			f32(frame*config.obelisk_frame_width),
+			0,
+			f32(config.obelisk_frame_width),
+			f32(config.obelisk_frame_height),
+		}
+		destination := rl.Rectangle{
+			center_x-config.obelisk_exit_width/2+shake_x,
+			ground_y-config.obelisk_exit_height,
+			config.obelisk_exit_width,
+			config.obelisk_exit_height,
+		}
+		rl.DrawTexturePro(game.assets.obelisk, source, destination, {0, 0}, 0, rl.WHITE)
+
+		if game.level_run.exit_activated {
+			effect_source := rl.Rectangle{
+				f32(frame*config.obelisk_effect_frame_width),
+				0,
+				f32(config.obelisk_effect_frame_width),
+				f32(config.obelisk_effect_frame_height),
+			}
+			effect_height := config.obelisk_exit_height*f32(config.obelisk_effect_frame_height)/f32(config.obelisk_frame_height)
+			effect_width := config.obelisk_exit_width*f32(config.obelisk_effect_frame_width)/f32(config.obelisk_frame_width)
+			effect_destination := rl.Rectangle{
+				center_x-effect_width/2+shake_x,
+				ground_y-effect_height,
+				effect_width,
+				effect_height,
+			}
+			rl.DrawTexturePro(game.assets.obelisk_effects, effect_source, effect_destination, {0, 0}, 0, rl.WHITE)
+		}
     }
 
 }

@@ -320,6 +320,44 @@ test_level_exit_records_completion_and_returns_to_lobby :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_level_exit_interaction_starts_frozen_obelisk_transition :: proc(t: ^testing.T) {
+	config := load_level_item_config()
+	game := Game_State{
+		active_level = 1,
+		screen = .LEVEL,
+		assets = Game_Assets{level_item_config = config},
+		player = Player{
+			position = {level_exit_center_x(1)-40, level_ground_y_for_level(1)-13},
+			radius = 13,
+			velocity_y = 120,
+			grounded = true,
+			is_moving = true,
+		},
+	}
+
+	testing.expect_value(t, is_near_level_exit(&game), true)
+	start_level_exit_transition(&game)
+	testing.expect_value(t, game.level_run.exit_activated, true)
+	testing.expect_value(t, game.level_run.exit_animation_time, 0.0)
+	testing.expect_value(t, game.player.velocity_y, 0.0)
+	testing.expect_value(t, game.player.is_moving, false)
+
+	update_level_exit_transition(&game, config.obelisk_effect_frame_duration)
+	testing.expect_value(t, game.screen, Screen.LEVEL)
+	testing.expect_value(t, game.level_run.exit_activated, true)
+}
+
+@(test)
+test_level_item_config_fits_sprite_sheets :: proc(t: ^testing.T) {
+	config := load_level_item_config()
+	testing.expect_value(t, config.obelisk_frame_count, 14)
+	testing.expect(t, config.obelisk_exit_width > 76)
+	testing.expect(t, config.obelisk_exit_height > 0)
+	testing.expect(t, config.scroll_scale > 1)
+	testing.expect(t, config.scroll_interaction_radius > 0)
+}
+
+@(test)
 test_killing_last_enemy_to_hit_player_siphons_health :: proc(t: ^testing.T) {
 	config := load_player_config()
 	catalog := load_creature_catalog()

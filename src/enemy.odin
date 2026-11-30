@@ -60,6 +60,8 @@ Level_Run :: struct {
 	lower_room_spawned: [3]bool,
 	suspended_enemies: [MAX_LEVEL_ENEMIES]Enemy,
 	suspended_enemy_count: int,
+	exit_activated: bool,
+	exit_animation_time: f32,
 }
 
 LEVEL_ENEMY_TYPES :: [MAX_LEVEL_ENEMIES]Creature_Type{

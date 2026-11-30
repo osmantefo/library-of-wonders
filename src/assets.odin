@@ -44,6 +44,9 @@ GAME_MUSIC_PATH :: "assets/audio/top-down-fantasy-1.ogg"
 CORRIDOR_ASSET_ROOT :: "assets/texture/Cold Corridors Files/Cold Corridors Files/Assets/Layers/"
 LIBRARIAN_IDLE_PATH :: "assets/texture/enemies/Wizard Pack/Idle.png"
 LIBRARIAN_RUN_PATH :: "assets/texture/enemies/Wizard Pack/Run.png"
+OBELISK_TEXTURE_PATH :: "assets/texture/items/Obelisk_demo/Obelisk.png"
+OBELISK_EFFECTS_TEXTURE_PATH :: "assets/texture/items/Obelisk_demo/Obelisk_effects.png"
+TINY_LIBRARY_ASSETS_PATH :: "assets/texture/TinyLibraryAssets.png"
 UI_SPRITE_PATH :: "assets/UI/CrimsonFantasyGU_fixed/CrimsonFantasyGUI/GUISprite.png"
 UI_INVENTORY_PATH :: "assets/UI/CrimsonFantasyGU_fixed/CrimsonFantasyGUI/Inventory.png"
 UI_ANIMATION_COUNT :: 6
@@ -81,6 +84,10 @@ Game_Assets :: struct {
 	player_animations: [PLAYER_ANIMATION_COUNT]rl.Texture2D,
 	librarian_idle: rl.Texture2D,
 	librarian_run: rl.Texture2D,
+	obelisk: rl.Texture2D,
+	obelisk_effects: rl.Texture2D,
+	tiny_library_assets: rl.Texture2D,
+	level_item_config: Level_Item_Config,
 	ui_sprite: rl.Texture2D,
 	ui_inventory: rl.Texture2D,
 	ui_animations: [UI_ANIMATION_COUNT]rl.Texture2D,
@@ -126,6 +133,10 @@ load_game_assets :: proc(config: Player_Config, creature_catalog: [CREATURE_COUN
 		corridor_torch = rl.LoadTexture(cstring("assets/texture/Cold Corridors Files/Cold Corridors Files/Assets/Torch/torch-sheet.png")),
 		librarian_idle = rl.LoadTexture(cstring(LIBRARIAN_IDLE_PATH)),
 		librarian_run = rl.LoadTexture(cstring(LIBRARIAN_RUN_PATH)),
+		obelisk = rl.LoadTexture(cstring(OBELISK_TEXTURE_PATH)),
+		obelisk_effects = rl.LoadTexture(cstring(OBELISK_EFFECTS_TEXTURE_PATH)),
+		tiny_library_assets = rl.LoadTexture(cstring(TINY_LIBRARY_ASSETS_PATH)),
+		level_item_config = load_level_item_config(),
 		ui_sprite = rl.LoadTexture(cstring(UI_SPRITE_PATH)),
 		ui_inventory = rl.LoadTexture(cstring(UI_INVENTORY_PATH)),
 		ruins_sample = rl.LoadTexture(cstring(RUINS_ASSET_ROOT + "sample.png")),
@@ -170,6 +181,15 @@ load_game_assets :: proc(config: Player_Config, creature_catalog: [CREATURE_COUN
 	if !rl.IsTextureValid(assets.render_target.texture) {
 		panic("Could not create the fullscreen render target")
 	}
+	item_config := assets.level_item_config
+	if assets.obelisk.width < i32(item_config.obelisk_frame_width*item_config.obelisk_frame_count) ||
+	   assets.obelisk.height < i32(item_config.obelisk_frame_height) ||
+	   assets.obelisk_effects.width < i32(item_config.obelisk_effect_frame_width*item_config.obelisk_frame_count) ||
+	   assets.obelisk_effects.height < i32(item_config.obelisk_effect_frame_height) ||
+	   assets.tiny_library_assets.width < i32(item_config.scroll_source_x+item_config.scroll_source_width) ||
+	   assets.tiny_library_assets.height < i32(item_config.scroll_open_source_y+item_config.scroll_source_height) {
+		panic("Level item textures do not match data/level_items.json")
+	}
 	if !rl.IsMusicValid(assets.music) {
 		panic("Could not load game music: " + GAME_MUSIC_PATH)
 	}
@@ -178,6 +198,15 @@ load_game_assets :: proc(config: Player_Config, creature_catalog: [CREATURE_COUN
 	}
 	if !rl.IsTextureValid(assets.librarian_run) {
 		panic("Could not load librarian run sprite: " + LIBRARIAN_RUN_PATH)
+	}
+	if !rl.IsTextureValid(assets.obelisk) {
+		panic("Could not load level exit obelisk: " + OBELISK_TEXTURE_PATH)
+	}
+	if !rl.IsTextureValid(assets.obelisk_effects) {
+		panic("Could not load level exit effects: " + OBELISK_EFFECTS_TEXTURE_PATH)
+	}
+	if !rl.IsTextureValid(assets.tiny_library_assets) {
+		panic("Could not load hidden door scroll sprites: " + TINY_LIBRARY_ASSETS_PATH)
 	}
 	if !rl.IsTextureValid(assets.ui_sprite) {
 		panic("Could not load UI sprites: " + UI_SPRITE_PATH)
@@ -265,6 +294,9 @@ load_game_assets :: proc(config: Player_Config, creature_catalog: [CREATURE_COUN
 	}
 	rl.SetTextureFilter(assets.librarian_idle, .POINT)
 	rl.SetTextureFilter(assets.librarian_run, .POINT)
+	rl.SetTextureFilter(assets.obelisk, .POINT)
+	rl.SetTextureFilter(assets.obelisk_effects, .POINT)
+	rl.SetTextureFilter(assets.tiny_library_assets, .POINT)
 	rl.SetTextureFilter(assets.ui_sprite, .POINT)
 	rl.SetTextureFilter(assets.ui_inventory, .POINT)
 	rl.SetTextureFilter(assets.ruins_sample, .POINT)
@@ -301,6 +333,9 @@ unload_game_assets :: proc(assets: Game_Assets) {
 	}
 	rl.UnloadTexture(assets.librarian_idle)
 	rl.UnloadTexture(assets.librarian_run)
+	rl.UnloadTexture(assets.obelisk)
+	rl.UnloadTexture(assets.obelisk_effects)
+	rl.UnloadTexture(assets.tiny_library_assets)
 	rl.UnloadTexture(assets.ui_sprite)
 	rl.UnloadTexture(assets.ui_inventory)
 	rl.UnloadTexture(assets.ruins_sample)
