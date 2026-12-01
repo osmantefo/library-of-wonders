@@ -145,6 +145,21 @@ level_camera_target_y :: proc(level_id: int) -> f32 {
 	return target_y
 }
 
+level_camera_target_y_for_player :: proc(level_id: int, player_y: f32) -> f32 {
+	target_y := level_camera_target_y(level_id)
+	if level_id == 0 {
+		return target_y
+	}
+	ground_y := level_ground_y_for_level(level_id)
+	if player_y > ground_y+40 {
+		return player_y-150
+	}
+	if player_y < ground_y-170 {
+		return player_y+100
+	}
+	return target_y
+}
+
 lower_room_count :: proc(level_id: int) -> int {
 	counts := LOWER_ROOM_COUNT
 	return counts[level_id]

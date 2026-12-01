@@ -5,6 +5,7 @@ import rl "vendor:raylib"
 
 MAX_LEVEL_ENEMIES :: 8
 MAX_ENEMY_PROJECTILES :: 32
+ENEMY_DEATH_FADE_DURATION :: f32(0.45)
 
 Enemy :: struct {
 	type_id:            Creature_Type,
@@ -336,8 +337,14 @@ render_enemies :: proc(game: ^Game_State) {
 	run := game.level_run
 	for i in 0..<run.enemy_count {
 		enemy := run.enemies[i]
+		if !enemy_should_render(enemy) {
+			continue
+		}
 		config := game.creature_catalog[int(enemy.type_id)]
 		texture := game.assets.creatures[int(enemy.type_id)].animation
+		if !enemy.alive {
+			render_enemy_death_effect(enemy)
+		}
 		frame_index := 0
 		if enemy.alive && enemy.attack_animation > 0 {
 			frame_index = int((0.6 - enemy.attack_animation) / 0.07) % config.frame_count
@@ -355,7 +362,7 @@ render_enemies :: proc(game: ^Game_State) {
 		if enemy.hurt_time > 0 {
 			tint = rl.Color{255, 88, 88, 255}
 		} else if !enemy.alive {
-			alpha := u8(clamp_f32(255 * (1 - enemy.death_time / 0.45), 0, 255))
+			alpha := u8(clamp_f32(255 * (1 - enemy.death_time / ENEMY_DEATH_FADE_DURATION), 0, 255))
 			tint = rl.Color{190, 190, 190, alpha}
 		}
 		scale := f32(1.35)
@@ -402,6 +409,25 @@ render_enemies :: proc(game: ^Game_State) {
 			0,
 			rl.WHITE,
 		)
+	}
+}
+
+enemy_should_render :: proc(enemy: Enemy) -> bool {
+	return enemy.alive || enemy.death_time < ENEMY_DEATH_FADE_DURATION
+}
+
+render_enemy_death_effect :: proc(enemy: Enemy) {
+	progress := clamp_f32(enemy.death_time/ENEMY_DEATH_FADE_DURATION, 0, 1)
+	alpha := u8(190*(1-progress))
+	radius := 10+progress*28
+	rl.DrawCircleLines(i32(enemy.position.x), i32(enemy.position.y), radius, rl.Color{255, 218, 147, alpha})
+	for particle in 0..<4 {
+		angle := f32(particle)*math.PI/2+enemy.death_time*4
+		position := rl.Vector2{
+			enemy.position.x+math.cos(angle)*radius,
+			enemy.position.y+math.sin(angle)*radius,
+		}
+		rl.DrawCircleV(position, max_f32(1, 4*(1-progress)), rl.Color{255, 240, 197, alpha})
 	}
 }
 

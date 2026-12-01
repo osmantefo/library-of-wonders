@@ -98,12 +98,7 @@ update_level :: proc(game: ^Game_State, dt: f32) {
 	}
 	game.camera.target.x += (camera_target_x - game.camera.target.x) * min_f32(1, dt * 7)
 	ground_y := level_ground_y_for_level(game.active_level)
-	camera_target_y := level_camera_target_y(game.active_level)
-	if game.player.position.y > ground_y+40 {
-		camera_target_y = game.player.position.y-150
-	} else if game.player.position.y < ground_y-170 {
-		camera_target_y = game.player.position.y+100
-	}
+	camera_target_y := level_camera_target_y_for_player(game.active_level, game.player.position.y)
 	game.camera.target.y += (camera_target_y-game.camera.target.y)*min_f32(1, dt*6)
 	if game.active_level == 0 && !game.level_run.relic_collected {
 	    relic_position := rl.Vector2{3160, LEVEL_PLATFORMS[1].bounds.y - 38}

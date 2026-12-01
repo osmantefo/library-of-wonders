@@ -40,6 +40,64 @@ test_jump_buffer_coyote_time_and_variable_jump_helpers :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_gameplay_simulations_cover_all_books :: proc(t: ^testing.T) {
+	for simulation in 0..<12 {
+		for level_id in 0..<len(LEVELS) {
+			ground_y := level_ground_y_for_level(level_id)
+			expected_camera_y := level_camera_target_y(level_id)
+			if level_id != 0 {
+				expected_camera_y = ground_y-120
+			}
+			testing.expect_value(t, level_camera_target_y_for_player(level_id, ground_y-220), expected_camera_y)
+
+			start := level_platform_start(level_id)
+			for platform_index in 0..<level_platform_count(level_id) {
+				platform := LEVEL_PLATFORMS[start+platform_index].bounds
+				player := Player{
+					position = {platform.x+platform.width/2, platform.y-13+4},
+					radius = 13,
+					velocity_y = 120,
+				}
+				testing.expect_value(
+					t,
+					resolve_player_platform_landing_for_level(&player, platform.y-13-4, level_id),
+					true,
+				)
+				testing.expect_value(t, player.position.y, platform.y-player.radius)
+			}
+		}
+	}
+}
+
+@(test)
+test_enemies_disappear_after_death_in_every_book :: proc(t: ^testing.T) {
+	catalog := load_creature_catalog()
+	for level_id in 0..<len(LEVELS) {
+		for type_id in 0..<CREATURE_COUNT {
+			game := Game_State{
+				active_level = level_id,
+				screen = .LEVEL,
+				creature_catalog = catalog,
+			}
+			game.level_run.enemy_count = 1
+			game.level_run.enemies[0] = Enemy{
+				type_id = Creature_Type(type_id),
+				health = 1,
+				alive = true,
+				last_attack_serial = -1,
+			}
+			testing.expect_value(t, damage_enemy(&game, 0, 1, 0), true)
+			testing.expect_value(t, enemy_should_render(game.level_run.enemies[0]), true)
+
+			for frame in 0..<30 {
+				update_enemies(&game, 1.0/60)
+			}
+			testing.expect_value(t, enemy_should_render(game.level_run.enemies[0]), false)
+		}
+	}
+}
+
+@(test)
 test_level_checkpoints_activate_in_order :: proc(t: ^testing.T) {
 	game := Game_State{active_level = 0}
 	game.level_run.checkpoint_x = 120
@@ -237,6 +295,7 @@ test_clearing_level_without_relic_keeps_optional_relic_unfound :: proc(t: ^testi
 	game := new_game({}, config, catalog)
 	defer delete(game.world.rooms)
 	defer delete(game.world.books)
+	game.progression = {}
 	game.active_level = 0
 
 	record_level_completion(&game)
