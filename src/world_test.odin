@@ -159,6 +159,25 @@ test_selected_enemies_spawn_on_platforms :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_ground_enemies_stop_before_pits_and_lower_shafts :: proc(t: ^testing.T) {
+	catalog := load_creature_catalog()
+	game := Game_State{active_level = 0, creature_catalog = catalog}
+	enemy := Enemy{position = {3190, level_ground_y_for_level(0)}, support_y = level_ground_y_for_level(0)}
+	config := catalog[int(Creature_Type.SKELETON)]
+
+	testing.expect_value(t, enemy_can_walk_to_x(&game, &enemy, config, 3210), false)
+	testing.expect_value(t, enemy_can_walk_to_x(&game, &enemy, config, 3120), true)
+	enemy.support_y = 500
+	enemy.position.y = enemy.support_y-config.collision_height/2
+	testing.expect_value(t, enemy_can_walk_to_x(&game, &enemy, config, 3210), false)
+
+	game.active_level = 1
+	enemy.position = {1700, level_ground_y_for_level(1)}
+	enemy.support_y = level_ground_y_for_level(1)
+	testing.expect_value(t, enemy_can_walk_to_x(&game, &enemy, config, 1850), false)
+}
+
+@(test)
 test_relic_details_are_hidden_until_book_clear :: proc(t: ^testing.T) {
 	progress := Book_Progress{relics_found = 1}
 	testing.expect_value(t, relic_information_available(progress), false)
@@ -174,7 +193,7 @@ test_new_game_resets_saved_progression_state :: proc(t: ^testing.T) {
 	defer delete(game.world.rooms)
 	defer delete(game.world.books)
 
-	game.progression.books[0] = Book_Progress{cleared = true, relics_found = 1}
+	game.progression.books[0] = Book_Progress{cleared = true, relics_found = 1, fable_written = true}
 	game.progression.books[4] = Book_Progress{cleared = true}
 	game.world.books[0].completed = true
 	game.world.books[4].completed = true
@@ -183,6 +202,7 @@ test_new_game_resets_saved_progression_state :: proc(t: ^testing.T) {
 
 	testing.expect_value(t, game.progression.books[0].cleared, false)
 	testing.expect_value(t, game.progression.books[0].relics_found, 0)
+	testing.expect_value(t, game.progression.books[0].fable_written, false)
 	testing.expect_value(t, game.progression.books[4].cleared, false)
 	testing.expect_value(t, game.world.books[0].completed, false)
 	testing.expect_value(t, game.world.books[4].completed, false)
@@ -191,7 +211,7 @@ test_new_game_resets_saved_progression_state :: proc(t: ^testing.T) {
 @(test)
 test_progression_json_round_trip :: proc(t: ^testing.T) {
 	expected := Progression{}
-	expected.books[0] = Book_Progress{cleared = true, relics_found = 1}
+	expected.books[0] = Book_Progress{cleared = true, relics_found = 1, fable_written = true}
 	expected.books[4] = Book_Progress{cleared = true}
 	data, marshal_error := json.marshal(expected, {pretty = true})
 	testing.expect(t, marshal_error == nil)
@@ -204,8 +224,10 @@ test_progression_json_round_trip :: proc(t: ^testing.T) {
 	testing.expect_value(t, decode_progression(data, &actual), true)
 	testing.expect_value(t, actual.books[0].cleared, true)
 	testing.expect_value(t, actual.books[0].relics_found, 1)
+	testing.expect_value(t, actual.books[0].fable_written, true)
 	testing.expect_value(t, actual.books[4].cleared, true)
 	testing.expect_value(t, actual.books[4].relics_found, 0)
+	testing.expect_value(t, actual.books[4].fable_written, false)
 }
 
 @(test)
@@ -584,7 +606,7 @@ test_halls_have_three_floors_and_open_books :: proc(t: ^testing.T) {
             test_first_hall_levels_have_extended_routes_and_passages :: proc(t: ^testing.T) {
             	testing.expect_value(t, LEVELS[0].bounds.width, 8500.0)
             	testing.expect_value(t, LEVELS[1].bounds.width, 7200.0)
-            	testing.expect_value(t, level_platform_count(0), 22)
+            	testing.expect_value(t, level_platform_count(0), 21)
             	testing.expect_value(t, level_platform_count(1), 22)
             	testing.expect(t, !level_has_ground_at(0, 5100))
             	testing.expect(t, !level_has_ground_at(1, 1800))
@@ -603,6 +625,13 @@ test_halls_have_three_floors_and_open_books :: proc(t: ^testing.T) {
             		expected_platform_count := 22
             		if level_id >= 4 {
             			expected_platform_count = 25
+            		}
+
+            		@(test)
+            		test_first_book_pit_keeps_its_drop_and_lower_platform :: proc(t: ^testing.T) {
+            			testing.expect(t, !level_has_ground_at(0, 3300))
+            			testing.expect(t, level_support_y_for_level(0, 3221) > level_ground_y_for_level(0))
+            			testing.expect_value(t, level_support_y_for_level(0, 6750), 680.0)
             		}
             		testing.expect_value(t, level_platform_count(level_id), expected_platform_count)
             		testing.expect_value(t, level_support_y_for_level(level_id, 100), level_ground_y_for_level(level_id))
@@ -688,6 +717,7 @@ test_halls_have_three_floors_and_open_books :: proc(t: ^testing.T) {
             test_optional_guardian_room_round_trip :: proc(t: ^testing.T) {
             	game := Game_State{
             		active_level = 2,
+            		assets = Game_Assets{level_item_config = Level_Item_Config{scroll_interaction_radius = 80}},
             		player = Player{
             			position = {5500, LOWER_PASSAGE_FLOOR_Y-13},
             			radius = 13,
@@ -715,6 +745,9 @@ test_halls_have_three_floors_and_open_books :: proc(t: ^testing.T) {
             	testing.expect_value(t, game.level_run.enemies[0].health, OPTIONAL_ROOM_BOSS_HEALTH)
             	testing.expect_value(t, play_area_width(&game), OPTIONAL_ROOM_WIDTH)
 
+            	leave_optional_room(&game)
+            	testing.expect_value(t, game.level_run.in_optional_room, true)
+
             	for hit in 0..<OPTIONAL_ROOM_BOSS_HEALTH {
             		testing.expect_value(t, damage_enemy(&game, 0, hit, 0), true)
             	}
@@ -722,15 +755,56 @@ test_halls_have_three_floors_and_open_books :: proc(t: ^testing.T) {
             	testing.expect_value(t, game.level_run.optional_room_cleared, true)
             	testing.expect_value(t, game.player.health, 60)
 
+            	game.player.position = {FABLE_SCROLL_X, level_ground_y_for_level(2)-48}
+            	testing.expect_value(t, is_near_fable_scroll(&game), true)
+            	start_fable_collection(&game)
+            	testing.expect_value(t, game.level_run.fable_collection_active, true)
+
             	leave_optional_room(&game)
             	testing.expect_value(t, game.level_run.in_optional_room, false)
+            	testing.expect_value(t, game.level_run.fable_collection_active, false)
             	testing.expect_value(t, game.level_run.enemy_count, 1)
             	testing.expect_value(t, game.level_run.enemies[0].type_id, Creature_Type.GOBLIN)
             	testing.expect_value(t, game.level_run.enemies[0].health, 2)
             	testing.expect_value(t, game.player.position.x, 5500.0)
             	testing.expect_value(t, game.level_run.enemy_count, 1)
+
             	enter_optional_room(&game)
+            	testing.expect_value(t, game.level_run.optional_room_cleared, true)
             	testing.expect_value(t, game.level_run.enemy_count, 0)
+            	game.player.position = {FABLE_SCROLL_X, level_ground_y_for_level(2)-48}
+            	testing.expect_value(t, is_near_fable_scroll(&game), true)
+            	leave_optional_room(&game)
+
+            	game.progression.books[2].fable_written = true
+            	enter_optional_room(&game)
+            	testing.expect_value(t, game.level_run.optional_room_cleared, true)
+            	testing.expect_value(t, game.level_run.enemy_count, 0)
+            	game.player.position = {FABLE_SCROLL_X, level_ground_y_for_level(2)-48}
+            	testing.expect_value(t, is_near_fable_scroll(&game), false)
+            }
+
+            @(test)
+            test_dying_in_hidden_room_returns_to_checkpoint :: proc(t: ^testing.T) {
+            	game := Game_State{
+            		active_level = 1,
+            		player = Player{radius = 13, max_health = 100},
+            		level_run = Level_Run{
+            			in_optional_room = true,
+            			optional_room_return_position = {2400, LOWER_PASSAGE_FLOOR_Y-13},
+            			checkpoint_x = 900,
+            			enemy_count = 0,
+            			suspended_enemy_count = 1,
+            		},
+            	}
+            	game.level_run.suspended_enemies[0] = Enemy{type_id = .GOBLIN, health = 2, alive = true}
+
+            	respawn_at_checkpoint(&game)
+
+            	testing.expect_value(t, game.level_run.in_optional_room, false)
+            	testing.expect_value(t, game.player.position.x, 900.0)
+            	testing.expect_value(t, game.level_run.enemy_count, 1)
+            	testing.expect_value(t, game.level_run.enemies[0].type_id, Creature_Type.GOBLIN)
             }
         }
 

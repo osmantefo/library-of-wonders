@@ -62,6 +62,8 @@ Level_Run :: struct {
 	suspended_enemy_count: int,
 	exit_activated: bool,
 	exit_animation_time: f32,
+	fable_collection_active: bool,
+	fable_collection_time: f32,
 }
 
 LEVEL_ENEMY_TYPES :: [MAX_LEVEL_ENEMIES]Creature_Type{
@@ -172,7 +174,10 @@ update_enemies :: proc(game: ^Game_State, dt: f32) {
 		enemy.melee_cooldown = max_f32(0, enemy.melee_cooldown - dt)
 		enemy.attack_animation = max_f32(0, enemy.attack_animation - dt)
 		if visible && enemy.type_id != .MUSHROOM {
-			enemy.position.x += enemy.knockback_x * dt
+			target_x := enemy.position.x+enemy.knockback_x*dt
+			if enemy.type_id == .FLYING_EYE || enemy_can_walk_to_x(game, enemy, config, target_x) {
+				enemy.position.x = target_x
+			}
 		} else if enemy.type_id == .MUSHROOM {
 			enemy.knockback_x = 0
 		}
@@ -215,6 +220,7 @@ update_enemies :: proc(game: ^Game_State, dt: f32) {
 		   previous_bottom <= ground_y &&
 		   current_bottom >= ground_y {
 			enemy.position.y = ground_y - config.collision_height / 2
+			enemy.support_y = ground_y
 			enemy.velocity_y = 0
 			enemy.grounded = true
 			return

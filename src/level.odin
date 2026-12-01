@@ -42,8 +42,14 @@ LEVELS := []Level_Data{
 }
 
 OPTIONAL_ROOM_ENTRANCES :: [6]f32{5800, 0, 0, 0, 0, 0}
+FABLE_SCROLL_X :: OPTIONAL_ROOM_WIDTH/2
+FABLE_COLLECTION_DURATION :: f32(1.6)
 
 update_level :: proc(game: ^Game_State, dt: f32) {
+	if game.level_run.fable_collection_active {
+		update_fable_collection(game, dt)
+		return
+	}
 	if game.level_run.exit_activated {
 		update_level_exit_transition(game, dt)
 		return
@@ -57,8 +63,12 @@ update_level :: proc(game: ^Game_State, dt: f32) {
 
 	if rl.IsKeyPressed(.E) {
 		if game.level_run.in_optional_room {
-			if game.player.position.x <= 150 {
-				leave_optional_room(game)
+			if game.level_run.optional_room_cleared {
+				if is_near_fable_scroll(game) {
+					start_fable_collection(game)
+				} else if game.player.position.x <= 150 {
+					leave_optional_room(game)
+				}
 			}
 		} else if is_near_level_exit(game) {
 			start_level_exit_transition(game)
@@ -160,7 +170,7 @@ complete_optional_room_if_defeated :: proc(game: ^Game_State) {
 	}
 	game.level_run.optional_room_cleared = true
 	game.player.health = min_int(game.player.max_health, game.player.health+20)
-	set_message(game, "Guardian defeated. The chamber's cache restores some health.")
+	set_message(game, "The guardian falls. An open Fable scroll appears.")
 }
 
 is_near_optional_room_entrance :: proc(game: ^Game_State) -> bool {
@@ -194,6 +204,8 @@ enter_optional_room :: proc(game: ^Game_State) {
 	}
 	game.level_run.optional_room_return_position = game.player.position
 	game.level_run.in_optional_room = true
+	game.level_run.optional_room_cleared =
+		game.level_run.optional_room_cleared || game.progression.books[game.active_level].fable_written
 	game.level_run.suspended_enemy_count = game.level_run.enemy_count
 	for i in 0..<MAX_LEVEL_ENEMIES {
 		game.level_run.suspended_enemies[i] = game.level_run.enemies[i]
@@ -233,11 +245,13 @@ enter_optional_room :: proc(game: ^Game_State) {
 	}
 }
 
-leave_optional_room :: proc(game: ^Game_State) {
-	if !game.level_run.in_optional_room {
+leave_optional_room :: proc(game: ^Game_State, forced: bool = false) {
+	if !game.level_run.in_optional_room ||
+	   (!forced && !game.level_run.optional_room_cleared) {
 		return
 	}
 	game.level_run.in_optional_room = false
+	game.level_run.fable_collection_active = false
 	game.level_run.enemy_count = game.level_run.suspended_enemy_count
 	for i in 0..<MAX_LEVEL_ENEMIES {
 		game.level_run.enemies[i] = game.level_run.suspended_enemies[i]
@@ -255,6 +269,50 @@ leave_optional_room :: proc(game: ^Game_State) {
 	game.camera.target.x = game.player.position.x
 }
 
+is_near_fable_scroll :: proc(game: ^Game_State) -> bool {
+	if !game.level_run.in_optional_room ||
+	   !game.level_run.optional_room_cleared ||
+	   game.progression.books[game.active_level].fable_written ||
+	   !game.player.grounded {
+		return false
+	}
+	scroll_y := level_ground_y_for_level(game.active_level)-48
+	config := game.assets.level_item_config
+	return abs_f32(game.player.position.x-FABLE_SCROLL_X) <= config.scroll_interaction_radius &&
+	       abs_f32(game.player.position.y-scroll_y) <= config.scroll_interaction_radius
+}
+
+start_fable_collection :: proc(game: ^Game_State) {
+	if !is_near_fable_scroll(game) {
+		return
+	}
+	game.level_run.fable_collection_active = true
+	game.level_run.fable_collection_time = 0
+	game.player.velocity_y = 0
+	game.player.grounded = true
+	game.player.is_moving = false
+	game.player.is_attacking = false
+	game.player.attack_time = 0
+	game.player.action = .NONE
+	game.player.action_time = 0
+	game.player.knockback_x = 0
+}
+
+update_fable_collection :: proc(game: ^Game_State, dt: f32) {
+	game.level_run.fable_collection_time += dt
+	if game.level_run.fable_collection_time < FABLE_COLLECTION_DURATION {
+		return
+	}
+	game.progression.books[game.active_level].fable_written = true
+	saved := save_progression(game.progression)
+	leave_optional_room(game)
+	if saved {
+		set_message(game, "Fable written. You return to the book entrance.", 3.5)
+	} else {
+		set_message(game, "Fable found, but progress could not be saved.", 3.5)
+	}
+}
+
 render_level :: proc(game: ^Game_State) {
     level := LEVELS[game.active_level]
     rl.ClearBackground(rl.Color{13, 15, 32, 255})
@@ -268,9 +326,17 @@ render_level :: proc(game: ^Game_State) {
 		render_optional_room_background(game, level, view_y, view_height)
     	render_level_ground(game.active_level, OPTIONAL_ROOM_WIDTH, ground_y, view_bottom, true)
 		render_optional_room_frame(game, ground_y)
+		if game.level_run.optional_room_cleared &&
+		   !game.progression.books[game.active_level].fable_written {
+			render_optional_room_fable_scroll(game, ground_y)
+		}
 	} else {
 		render_level_background(game, level, view_y, view_height)
     	render_level_ground(game.active_level, level.bounds.width, ground_y, view_bottom, false)
+		if level.theme == .CORRIDOR {
+			render_corridor_layer(game.assets.corridor_near, 224, level.bounds.width, view_y, view_height)
+			render_corridor_layer(game.assets.corridor_foreground, 224, level.bounds.width, view_y, view_height)
+		}
 		if level.theme == .CAVES {
 			render_cave_props(game, level)
 		}
@@ -286,10 +352,7 @@ render_level :: proc(game: ^Game_State) {
 	render_enemies(game)
 	render_level_player(game.player, game.assets)
 
-	if !game.level_run.in_optional_room && level.theme == .CORRIDOR {
-		render_corridor_layer(game.assets.corridor_near, 224, level.bounds.width, view_y, view_height)
-		render_corridor_layer(game.assets.corridor_foreground, 224, level.bounds.width, view_y, view_height)
-	} else if level.theme == .CAVES {
+	if !game.level_run.in_optional_room && level.theme == .CAVES {
 		render_cave_foreground(game, view_y, view_height)
 	}
 	if !game.level_run.in_optional_room {
@@ -302,18 +365,22 @@ render_level :: proc(game: ^Game_State) {
     ui_text(game.assets.ui_font, strings.clone_to_cstring(level.name, context.temp_allocator), 520, 20, 24, COLOR_GOLD)
     render_player_health(game)
 	if game.level_run.in_optional_room {
-		if game.level_run.optional_room_cleared {
-			ui_text(game.assets.ui_font, strings.clone_to_cstring("GUARDIAN DEFEATED  |  E - EXIT CHAMBER", context.temp_allocator), 430, 56, 18, COLOR_ACCENT)
+    	if !game.level_run.optional_room_cleared {
+    		ui_text(game.assets.ui_font, strings.clone_to_cstring("THE EXIT IS SEALED  |  DEFEAT THE GUARDIAN", context.temp_allocator), 390, 56, 18, COLOR_TEXT)
+    		render_optional_room_boss_hud(game)
+    	} else if is_near_fable_scroll(game) {
+    		ui_text(game.assets.ui_font, strings.clone_to_cstring("E - READ THE FABLE", context.temp_allocator), 500, 56, 18, COLOR_ACCENT)
+    	} else if game.player.position.x <= 150 {
+    		ui_text(game.assets.ui_font, strings.clone_to_cstring("E - RETURN TO THE BOOK", context.temp_allocator), 485, 56, 18, COLOR_ACCENT)
 		} else {
-			ui_text(game.assets.ui_font, strings.clone_to_cstring("OPTIONAL GUARDIAN CHAMBER  |  E - EXIT AT THE LEFT ARCH", context.temp_allocator), 330, 56, 18, COLOR_TEXT)
-			render_optional_room_boss_hud(game)
+    		ui_text(game.assets.ui_font, strings.clone_to_cstring("A HIDDEN FABLE AWAITS", context.temp_allocator), 470, 56, 18, COLOR_ACCENT)
 		}
 	} else if is_near_level_exit(game) && !game.level_run.exit_activated {
 		ui_text(game.assets.ui_font, strings.clone_to_cstring("E - ACTIVATE THE OBELISK", context.temp_allocator), 470, 56, 18, COLOR_ACCENT)
 	} else if is_near_optional_room_entrance(game) {
-		prompt := "E - ENTER THE OPTIONAL GUARDIAN CHAMBER"
+		prompt := "E - ENTER THE HIDDEN ROOM"
 		if game.active_level != 0 {
-			prompt = "E - OPEN THE HIDDEN PASSAGE DOOR"
+			prompt = "E - ENTER THE HIDDEN ROOM"
 		}
 		ui_text(game.assets.ui_font, strings.clone_to_cstring(prompt, context.temp_allocator), 430, 56, 18, COLOR_ACCENT)
 	} else if level.theme == .CORRIDOR {
@@ -323,6 +390,10 @@ render_level :: proc(game: ^Game_State) {
         ui_text(game.assets.ui_font, strings.clone_to_cstring("Explore the passages, then reach the obelisk to leave", context.temp_allocator), 345, 56, 18, COLOR_MUTED)
         ui_text(game.assets.ui_font, strings.clone_to_cstring(level.description, context.temp_allocator), 28, WINDOW_HEIGHT - 40, 18, COLOR_TEXT)
     }
+	if game.level_run.fable_collection_active {
+		render_fable_written_banner(game)
+	}
+}
 
 render_optional_room_background :: proc(game: ^Game_State, level: Level_Data, view_y, view_height: f32) {
 	if level.theme == .CAVES {
@@ -359,7 +430,9 @@ render_optional_room_frame :: proc(game: ^Game_State, ground_y: f32) {
 		rl.DrawRectangle(i32(x), 115, 18, i32(ground_y-115), color)
 		rl.DrawRectangle(i32(x-12), 108, 42, 8, accent)
 	}
-	render_optional_room_door(72, ground_y, accent)
+	if game.level_run.optional_room_cleared {
+		render_optional_room_door(72, ground_y, accent)
+	}
 }
 
 render_optional_room_entrance :: proc(game: ^Game_State) {
@@ -403,6 +476,56 @@ render_scroll_door :: proc(game: ^Game_State, x, floor_y: f32) {
 	}
 	destination := rl.Rectangle{x-width/2, floor_y-height+bob, width, height}
 	rl.DrawTexturePro(game.assets.tiny_library_assets, source, destination, {0, 0}, 0, rl.WHITE)
+	if near {
+		render_fable_door_bubble(game, x, floor_y-height+bob)
+	}
+}
+
+render_fable_door_bubble :: proc(game: ^Game_State, x, sprite_top: f32) {
+	line := strings.clone_to_cstring("A hidden Fable awaits", context.temp_allocator)
+	text_width := ui_text_width(game.assets.ui_font, line, 16)
+	bubble_width := clamp_f32(text_width+24, 150, 264)
+	bubble_height := f32(34)
+	bubble_x := x-bubble_width/2
+	bubble_y := sprite_top-bubble_height-10
+	background := rl.Color{12, 10, 27, 255}
+	border := rl.Color{205, 178, 113, 255}
+	rl.DrawRectangleRec({bubble_x, bubble_y, bubble_width, bubble_height}, background)
+	rl.DrawRectangleLinesEx({bubble_x, bubble_y, bubble_width, bubble_height}, 2, border)
+	rl.DrawLine(i32(x), i32(bubble_y+bubble_height), i32(x), i32(sprite_top), border)
+	ui_text(game.assets.ui_font, line, i32(bubble_x+12), i32(bubble_y+8), 16, rl.Color{247, 239, 222, 255})
+}
+
+render_optional_room_fable_scroll :: proc(game: ^Game_State, ground_y: f32) {
+	config := game.assets.level_item_config
+	width := config.scroll_source_width*config.scroll_scale
+	height := config.scroll_source_height*config.scroll_scale
+	center_y := ground_y-48+f32(math.sin(game.level_run.animation_time*config.scroll_bob_frequency))*config.scroll_bob_amplitude
+	source := rl.Rectangle{
+		config.scroll_source_x,
+		config.scroll_open_source_y,
+		config.scroll_source_width,
+		config.scroll_source_height,
+	}
+	destination := rl.Rectangle{
+		FABLE_SCROLL_X-width/2,
+		center_y-height/2,
+		width,
+		height,
+	}
+	rl.DrawCircleV({FABLE_SCROLL_X, center_y}, width*0.8, rl.Color{255, 215, 136, 34})
+	rl.DrawTexturePro(game.assets.tiny_library_assets, source, destination, {0, 0}, 0, rl.WHITE)
+}
+
+render_fable_written_banner :: proc(game: ^Game_State) {
+	panel := rl.Rectangle{280, 265, 720, 120}
+	rl.DrawRectangleRec(panel, rl.Color{10, 8, 24, 210})
+	rl.DrawRectangleLinesEx(panel, 3, rl.Color{219, 180, 110, 255})
+	text := strings.clone_to_cstring("Fable Written", context.temp_allocator)
+	width := ui_text_width(game.assets.title_font, text, 56)
+	x := i32((f32(WINDOW_WIDTH)-width)/2)
+	ui_text(game.assets.title_font, text, x+3, 295, 56, rl.Color{40, 23, 12, 255})
+	ui_text(game.assets.title_font, text, x, 292, 56, rl.Color{255, 226, 151, 255})
 }
 
 render_optional_room_door :: proc(x, ground_y: f32, accent: rl.Color) {
@@ -647,8 +770,6 @@ render_optional_room_boss_hud :: proc(game: ^Game_State) {
 			rl.DrawTexturePro(game.assets.obelisk_effects, effect_source, effect_destination, {0, 0}, 0, rl.WHITE)
 		}
     }
-
-}
 
 complete_level :: proc(game: ^Game_State) {
 	record_level_completion(game)

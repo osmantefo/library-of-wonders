@@ -118,6 +118,9 @@ restart_from_checkpoint :: proc(game: ^Game_State) {
 }
 
 respawn_at_checkpoint :: proc(game: ^Game_State) {
+	if game.level_run.in_optional_room {
+		leave_optional_room(game, true)
+	}
 	respawn_health := game.player.max_health * 3 / 5
 	if respawn_health < 1 {
 		respawn_health = 1

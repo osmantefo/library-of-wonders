@@ -12,6 +12,7 @@ PROGRESSION_SAVE_PATH :: "save\\progression.json"
 Book_Progress :: struct {
 	cleared:      bool,
 	relics_found: int,
+	fable_written: bool,
 }
 
 Progression :: struct {
