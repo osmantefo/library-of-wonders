@@ -71,6 +71,8 @@ OPTIONAL_ROOM_WIDTH :: f32(WINDOW_WIDTH)
 OPTIONAL_ROOM_BOSS_HEALTH :: 9
 LOWER_PASSAGE_FLOOR_Y :: f32(850)
 LOWER_SHAFT_HALF_WIDTH :: f32(105)
+LOWER_ROOM_ESCAPE_STEP_COUNT :: 4
+LOWER_ROOM_ESCAPE_STEP_HEIGHT :: f32(70)
 LOWER_ROOM_DOOR_HALF_WIDTH :: f32(32)
 LOWER_ROOM_COUNT :: [6]int{0, 2, 2, 2, 3, 3}
 LEVEL_LOWER_ROOMS := [6][3]Lower_Room_Config{
@@ -168,6 +170,22 @@ lower_room_count :: proc(level_id: int) -> int {
 lower_room_at :: proc(level_id, room_index: int) -> Lower_Room_Config {
 	rooms := LEVEL_LOWER_ROOMS
 	return rooms[level_id][room_index]
+}
+
+lower_room_escape_platform :: proc(room: Lower_Room_Config, step_index: int) -> Level_Platform {
+	return Level_Platform{{
+		room.entry_x-72,
+		LOWER_PASSAGE_FLOOR_Y-f32(step_index+1)*LOWER_ROOM_ESCAPE_STEP_HEIGHT,
+		144,
+		18,
+	}}
+}
+
+level_ground_blocks_player_for_game :: proc(game: ^Game_State, world_x, player_radius: f32) -> bool {
+	if game.level_run.in_optional_room {
+		return true
+	}
+	return level_ground_blocks_player_at(game.active_level, world_x, player_radius)
 }
 
 lower_room_shaft_contains :: proc(room: Lower_Room_Config, world_x: f32) -> bool {
@@ -309,7 +327,34 @@ resolve_player_platform_landing :: proc(player: ^Player, previous_y: f32) -> boo
 
 resolve_player_platform_landing_for_game :: proc(player: ^Player, previous_y: f32, game: ^Game_State) -> bool {
 	if !game.level_run.in_optional_room {
-		return resolve_player_platform_landing_for_level(player, previous_y, game.active_level)
+		if resolve_lower_room_floor_landing(player, previous_y, game.active_level) {
+			return true
+		}
+		if resolve_player_platform_landing_for_level(player, previous_y, game.active_level) {
+			return true
+		}
+		if player.velocity_y < 0 {
+			return false
+		}
+		previous_bottom := previous_y + player.radius
+		current_bottom := player.position.y + player.radius
+		for room_index in 0..<lower_room_count(game.active_level) {
+			room := lower_room_at(game.active_level, room_index)
+			for step_index in 0..<LOWER_ROOM_ESCAPE_STEP_COUNT {
+				platform := lower_room_escape_platform(room, step_index)
+				horizontally_overlaps := player.position.x+player.radius > platform.bounds.x &&
+				                         player.position.x-player.radius < platform.bounds.x+platform.bounds.width
+				if horizontally_overlaps &&
+				   previous_bottom <= platform.bounds.y &&
+				   current_bottom >= platform.bounds.y {
+					player.position.y = platform.bounds.y-player.radius
+					player.velocity_y = 0
+					player.grounded = true
+					return true
+				}
+			}
+		}
+		return false
 	}
 	if player.velocity_y < 0 {
 		return false
@@ -350,6 +395,38 @@ resolve_player_platform_landing_for_level :: proc(player: ^Player, previous_y: f
 		}
 	}
 	return false
+}
+
+resolve_lower_room_floor_landing :: proc(player: ^Player, previous_y: f32, level_id: int) -> bool {
+	if player.velocity_y < 0 {
+		return false
+	}
+	room_index := lower_room_index_at_x(level_id, player.position.x)
+	if room_index < 0 {
+		return false
+	}
+	previous_bottom := previous_y+player.radius
+	current_bottom := player.position.y+player.radius
+	if previous_bottom <= LOWER_PASSAGE_FLOOR_Y && current_bottom >= LOWER_PASSAGE_FLOOR_Y {
+		player.position.y = LOWER_PASSAGE_FLOOR_Y-player.radius
+		player.velocity_y = 0
+		player.grounded = true
+		return true
+	}
+	return false
+}
+
+resolve_lower_room_side_walls_for_game :: proc(player: ^Player, previous_x: f32, game: ^Game_State) {
+	if !game.level_run.in_optional_room {
+		resolve_lower_room_side_walls(player, previous_x, game.active_level)
+	}
+}
+
+resolve_lower_room_ceiling_for_game :: proc(player: ^Player, previous_y: f32, game: ^Game_State) -> bool {
+	if game.level_run.in_optional_room {
+		return false
+	}
+	return resolve_lower_room_ceiling(player, previous_y, game.active_level)
 }
 
 resolve_lower_room_side_walls :: proc(player: ^Player, previous_x: f32, level_id: int) {
@@ -405,6 +482,13 @@ render_level_platforms :: proc(game: ^Game_State) {
 	for i in 0..<level_platform_count(game.active_level) {
 		platform := LEVEL_PLATFORMS[start+i]
 		render_themed_platform(game.assets, LEVELS[game.active_level].theme, platform.bounds)
+	}
+	for room_index in 0..<lower_room_count(game.active_level) {
+		room := lower_room_at(game.active_level, room_index)
+		for step_index in 0..<LOWER_ROOM_ESCAPE_STEP_COUNT {
+			platform := lower_room_escape_platform(room, step_index)
+			render_themed_platform(game.assets, LEVELS[game.active_level].theme, platform.bounds)
+		}
 	}
 }
 

@@ -112,8 +112,11 @@ Game_Assets :: struct {
 }
 
 Creature_Assets :: struct {
-	animation: rl.Texture2D,
+	animations: [CREATURE_ANIMATION_STATE_COUNT]rl.Texture2D,
+	animation_owned: [CREATURE_ANIMATION_STATE_COUNT]bool,
 	projectile: rl.Texture2D,
+	laser_charge: rl.Texture2D,
+	laser: rl.Texture2D,
 }
 
 load_game_assets :: proc(config: Player_Config, creature_catalog: [CREATURE_COUNT]Creature_Config) -> Game_Assets {
@@ -267,12 +270,32 @@ load_game_assets :: proc(config: Player_Config, creature_catalog: [CREATURE_COUN
 	}
 	config_paths := CREATURE_CONFIG_PATHS
 	for i in 0..<CREATURE_COUNT {
-		sprite_path := strings.clone_to_cstring(creature_catalog[i].sprite_path, context.temp_allocator)
-		assets.creatures[i] = Creature_Assets{
-			animation = rl.LoadTexture(sprite_path),
-		}
-		if !rl.IsTextureValid(assets.creatures[i].animation) {
-			fmt.panicf("Could not load creature animation: %s", creature_catalog[i].sprite_path)
+		for state_index in 0..<CREATURE_ANIMATION_STATE_COUNT {
+			state := Creature_Animation_State(state_index)
+			clip := creature_animation_clip(creature_catalog[i], state)
+			texture: rl.Texture2D
+			reused := false
+			for previous_state in 0..<state_index {
+				previous_clip := creature_animation_clip(creature_catalog[i], Creature_Animation_State(previous_state))
+				if previous_clip.sprite_path == clip.sprite_path {
+					texture = assets.creatures[i].animations[previous_state]
+					reused = true
+					break
+				}
+			}
+			if !reused {
+				sprite_path := strings.clone_to_cstring(clip.sprite_path, context.temp_allocator)
+				texture = rl.LoadTexture(sprite_path)
+				if !rl.IsTextureValid(texture) {
+					fmt.panicf("Could not load creature animation: %s", clip.sprite_path)
+				}
+				assets.creatures[i].animation_owned[state_index] = true
+			}
+			if texture.width < i32(clip.frame_width*clip.frame_count) ||
+			   texture.height < i32(clip.frame_height*(clip.frame_row+1)) {
+				fmt.panicf("Creature animation dimensions do not match %s (%v)", config_paths[i], state)
+			}
+			assets.creatures[i].animations[state_index] = texture
 		}
 		if creature_catalog[i].projectile_path != "" {
 			projectile_path := strings.clone_to_cstring(creature_catalog[i].projectile_path, context.temp_allocator)
@@ -281,9 +304,33 @@ load_game_assets :: proc(config: Player_Config, creature_catalog: [CREATURE_COUN
 				fmt.panicf("Could not load creature projectile: %s", creature_catalog[i].projectile_path)
 			}
 		}
-		if assets.creatures[i].animation.width < i32(creature_catalog[i].frame_width * creature_catalog[i].frame_count) ||
-		   assets.creatures[i].animation.height < i32(creature_catalog[i].frame_height * (creature_catalog[i].frame_row+1)) {
-			fmt.panicf("Creature sprite dimensions do not match %s", config_paths[i])
+		if creature_catalog[i].laser_charge_clip.frame_count > 0 {
+			clip := creature_catalog[i].laser_charge_clip
+			path := strings.clone_to_cstring(clip.sprite_path, context.temp_allocator)
+			assets.creatures[i].laser_charge = rl.LoadTexture(path)
+			if !rl.IsTextureValid(assets.creatures[i].laser_charge) ||
+			   (clip.vertical &&
+			    (assets.creatures[i].laser_charge.width < i32(clip.frame_width) ||
+			     assets.creatures[i].laser_charge.height < i32(clip.frame_height*(clip.frame_row+clip.frame_count)))) ||
+			   (!clip.vertical &&
+			    (assets.creatures[i].laser_charge.width < i32(clip.frame_width*clip.frame_count) ||
+			     assets.creatures[i].laser_charge.height < i32(clip.frame_height*(clip.frame_row+1)))) {
+				fmt.panicf("Creature laser charge animation dimensions do not match %s", config_paths[i])
+			}
+		}
+		if creature_catalog[i].laser_clip.frame_count > 0 {
+			clip := creature_catalog[i].laser_clip
+			path := strings.clone_to_cstring(clip.sprite_path, context.temp_allocator)
+			assets.creatures[i].laser = rl.LoadTexture(path)
+			if !rl.IsTextureValid(assets.creatures[i].laser) ||
+			   (clip.vertical &&
+			    (assets.creatures[i].laser.width < i32(clip.frame_width) ||
+			     assets.creatures[i].laser.height < i32(clip.frame_height*(clip.frame_row+clip.frame_count)))) ||
+			   (!clip.vertical &&
+			    (assets.creatures[i].laser.width < i32(clip.frame_width*clip.frame_count) ||
+			     assets.creatures[i].laser.height < i32(clip.frame_height*(clip.frame_row+1)))) {
+				fmt.panicf("Creature laser animation dimensions do not match %s", config_paths[i])
+			}
 		}
 		if creature_catalog[i].projectile_path != "" &&
 		   (assets.creatures[i].projectile.width < i32(creature_catalog[i].projectile_frame_width * creature_catalog[i].projectile_frame_count) ||
@@ -317,11 +364,19 @@ load_game_assets :: proc(config: Player_Config, creature_catalog: [CREATURE_COUN
 		rl.SetTextureFilter(texture, .POINT)
 	}
 	for creature in assets.creatures {
-		if rl.IsTextureValid(creature.animation) {
-			rl.SetTextureFilter(creature.animation, .POINT)
+		for texture in creature.animations {
+			if rl.IsTextureValid(texture) {
+				rl.SetTextureFilter(texture, .POINT)
+			}
 		}
 		if rl.IsTextureValid(creature.projectile) {
 			rl.SetTextureFilter(creature.projectile, .POINT)
+		}
+		if rl.IsTextureValid(creature.laser_charge) {
+			rl.SetTextureFilter(creature.laser_charge, .POINT)
+		}
+		if rl.IsTextureValid(creature.laser) {
+			rl.SetTextureFilter(creature.laser, .POINT)
 		}
 	}
 	for texture in corridor_textures {
@@ -366,11 +421,20 @@ unload_game_assets :: proc(assets: Game_Assets) {
 	rl.UnloadTexture(assets.corridor_foreground)
 	rl.UnloadTexture(assets.corridor_torch)
 	for creature in assets.creatures {
-		if rl.IsTextureValid(creature.animation) {
-			rl.UnloadTexture(creature.animation)
+		for state_index in 0..<CREATURE_ANIMATION_STATE_COUNT {
+			texture := creature.animations[state_index]
+			if creature.animation_owned[state_index] && rl.IsTextureValid(texture) {
+				rl.UnloadTexture(texture)
+			}
 		}
 		if rl.IsTextureValid(creature.projectile) {
 			rl.UnloadTexture(creature.projectile)
+		}
+		if rl.IsTextureValid(creature.laser_charge) {
+			rl.UnloadTexture(creature.laser_charge)
+		}
+		if rl.IsTextureValid(creature.laser) {
+			rl.UnloadTexture(creature.laser)
 		}
 	}
 	rl.UnloadFont(assets.ui_font)

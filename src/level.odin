@@ -730,6 +730,8 @@ render_optional_room_boss_hud :: proc(game: ^Game_State) {
 				rl.DrawRectangle(i32(room.start_x), i32(ground_y+18), i32(room.end_x-room.start_x), i32(room_height-18), room_color)
 				rl.DrawRectangle(i32(room.start_x), i32(ground_y+18), 24, i32(room_height-18), room_wall_color)
 				rl.DrawRectangle(i32(room.end_x-24), i32(ground_y+18), 24, i32(room_height-18), room_wall_color)
+				rl.DrawRectangle(i32(room.start_x), i32(LOWER_PASSAGE_FLOOR_Y), i32(room.end_x-room.start_x), 24, color)
+				rl.DrawRectangle(i32(room.start_x), i32(LOWER_PASSAGE_FLOOR_Y), i32(room.end_x-room.start_x), 5, top_color)
 				if LEVELS[level_id].theme == .CAVES {
 					rl.DrawRectangle(i32(room.start_x+24), i32(ground_y+12), i32(room.end_x-room.start_x-48), 3, rl.Color{81, 183, 197, 200})
 				}

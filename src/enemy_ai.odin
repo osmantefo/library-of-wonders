@@ -16,6 +16,11 @@ update_enemy_ai :: proc(game: ^Game_State, enemy_index: int, dt: f32, visible: b
 	distance_y := abs_f32(game.player.position.y - enemy.position.y)
 	enemy.facing_left = delta_x < 0
 
+	if config.is_boss {
+		update_boss_ai(game, enemy_index, dt, visible, config, distance_x, distance_y)
+		return
+	}
+
 	switch config.behavior {
 	case "flying":
 		if visible {
@@ -35,6 +40,352 @@ update_enemy_ai :: proc(game: ^Game_State, enemy_index: int, dt: f32, visible: b
 		update_ranged_creature(game, enemy_index, dt, config, distance_x, visible)
 	case "melee":
 		update_skeleton(game, enemy_index, dt, config, distance_x, visible)
+	}
+}
+
+update_boss_ai :: proc(
+	game: ^Game_State,
+	enemy_index: int,
+	dt: f32,
+	visible: bool,
+	config: Creature_Config,
+	distance_x, distance_y: f32,
+) {
+	enemy := &game.level_run.enemies[enemy_index]
+	if enemy.boss_action != .NONE {
+		enemy.boss_action_time += dt
+		switch enemy.boss_action {
+		case .MELEE:
+			if !enemy.boss_action_hit &&
+			   enemy.boss_action_time >= 0.28 &&
+			   enemy.boss_action_time <= 0.58 {
+				reach := config.attack_range + 18
+				if enemy.type_id == .FROST_GUARDIAN {
+					reach = config.attack_range
+				} else if enemy.type_id == .BRINGER_OF_DEATH {
+					reach = 92
+				}
+				boss_attack_player(game, enemy_index, reach, 68, config.attack_damage)
+			}
+			if enemy.boss_action_time >= 0.72 {
+				cooldown := f32(1.05)
+				if enemy.type_id == .FROST_GUARDIAN {
+					if f32(enemy.health)/f32(config.hits_to_kill) <= 0.25 {
+						cooldown = 0.55
+					} else {
+						cooldown = 1.65
+					}
+				} else if enemy.type_id == .BRINGER_OF_DEATH {
+					cooldown = 1.8
+				}
+				finish_boss_action(enemy, cooldown)
+			}
+		case .STRONG_ATTACK:
+			if !enemy.boss_action_hit && enemy.boss_action_time >= 0.42 && enemy.boss_action_time <= 0.72 {
+				reach := f32(118)
+				if enemy.type_id == .BRINGER_OF_DEATH {
+					reach = 190
+				}
+				boss_attack_player(game, enemy_index, reach, 92, config.attack_damage+8)
+			}
+			if enemy.boss_action_time >= 0.9 {
+				cooldown := f32(1.35)
+				if enemy.type_id == .BRINGER_OF_DEATH {
+					cooldown = 2.8
+				}
+				finish_boss_action(enemy, cooldown)
+			}
+		case .CTHULHU_WAVE:
+			if !enemy.boss_action_hit && enemy.boss_action_time >= 0.48 {
+				enemy.boss_action_hit = true
+				if abs_f32(game.player.position.x-enemy.boss_target.x) <= 135 &&
+				   abs_f32(game.player.position.y-enemy.boss_target.y) <= 95 {
+					apply_player_hit(game, enemy_index, config.attack_damage+6, sign_f32(game.player.position.x-enemy.boss_target.x), 300)
+				}
+			}
+			if enemy.boss_action_time >= 0.9 {
+				finish_boss_action(enemy, 1.5)
+			}
+		case .CAST:
+			enemy.boss_invulnerable = max_f32(enemy.boss_invulnerable, 0.1)
+			if enemy.boss_action_time >= 0.9 {
+				enemy.boss_action = .SPELL
+				enemy.boss_action_time = 0
+				enemy.boss_spell_tick = 0
+			}
+		case .SPELL:
+			enemy.boss_invulnerable = max_f32(enemy.boss_invulnerable, 0.1)
+			enemy.boss_spell_tick += dt
+			if enemy.boss_spell_tick >= 0.52 {
+				enemy.boss_spell_tick = 0
+				if abs_f32(game.player.position.x-enemy.boss_target.x) <= 68 &&
+				   abs_f32(game.player.position.y-enemy.boss_target.y) <= 72 {
+					apply_player_hit(game, enemy_index, 6, sign_f32(game.player.position.x-enemy.boss_target.x), 220)
+				}
+			}
+			if enemy.boss_action_time >= 2.35 {
+				enemy.boss_invulnerable = 0
+				finish_boss_action(enemy, 2.4)
+			}
+		case .ARM_THROW:
+			if !enemy.boss_action_hit && enemy.boss_action_time >= 0.38 {
+				enemy.boss_action_hit = true
+				if spawn_enemy_projectile(game, enemy_index, false) {
+					for i in 0..<MAX_ENEMY_PROJECTILES {
+						projectile := &game.level_run.projectiles[i]
+						if projectile.active && projectile.source_enemy == enemy_index {
+							projectile.velocity = {sign_f32(enemy.boss_target.x-enemy.position.x)*360, 0}
+							projectile.damage = config.projectile_damage
+							break
+						}
+					}
+				}
+			}
+			if enemy.boss_action_time >= 0.85 {
+				finish_boss_action(enemy, enemy.boss_phase_two ? 1.25 : 2.0)
+			}
+		case .LASER_CHARGE:
+			if enemy.boss_action_time >= 1.05 {
+				enemy.boss_action = .LASER_FIRE
+				enemy.boss_action_time = 0
+				enemy.boss_action_hit = false
+			}
+		case .LASER_FIRE:
+			if !enemy.boss_action_hit && enemy.boss_action_time <= 0.12 {
+				enemy.boss_action_hit = true
+				if sign_f32(game.player.position.x-enemy.position.x) == sign_f32(enemy.boss_target.x-enemy.position.x) &&
+				   abs_f32(game.player.position.y-enemy.position.y) <= 72 &&
+				   abs_f32(game.player.position.x-enemy.position.x) <= 760 {
+					apply_player_hit(game, enemy_index, 32, sign_f32(game.player.position.x-enemy.position.x), 340)
+				}
+			}
+			if enemy.boss_action_time >= 0.25 {
+				finish_boss_action(enemy, enemy.boss_phase_two ? 0.9 : 2.8)
+			}
+		case .PHASE_SHIFT:
+			enemy.boss_invulnerable = max_f32(enemy.boss_invulnerable, 0.1)
+			phase_duration := f32(1.35)
+			if enemy.type_id == .MECHA_GOLEM {
+				phase_duration = 3.0
+				ground_target := level_ground_y_for_level(game.active_level)-config.collision_height/2
+				if enemy.boss_action_time < 1.45 {
+					enemy.position.y = move_towards(enemy.position.y, ground_target-155, 150*dt)
+				} else {
+					enemy.position.y = move_towards(enemy.position.y, ground_target, 170*dt)
+				}
+			} else {
+				enemy.position.y = move_towards(enemy.position.y, game.player.position.y-115, 100*dt)
+			}
+			if enemy.boss_action_time >= phase_duration {
+				enemy.boss_invulnerable = 0
+				finish_boss_action(enemy, 0.6)
+			}
+		case .TELEPORT:
+			enemy.boss_invulnerable = max_f32(enemy.boss_invulnerable, 0.1)
+			if enemy.boss_action_time >= 0.45 && !enemy.boss_action_complete {
+				enemy.boss_action_complete = true
+				offset := f32(220)
+				if enemy.facing_left {
+					offset = -offset
+				}
+				enemy.position.x = clamp_f32(game.player.position.x+offset, 60, play_area_width(game)-60)
+				enemy.support_y = level_ground_y_for_level(game.active_level)
+				enemy.position.y = enemy.support_y-config.collision_height/2
+				enemy.velocity_y = 0
+				enemy.grounded = true
+			}
+			if enemy.boss_action_time >= 0.85 {
+				enemy.boss_invulnerable = 0
+				finish_boss_action(enemy, 2.8)
+			}
+		case .SUMMON:
+			if enemy.boss_action_time >= 0.45 && !enemy.boss_action_complete {
+				enemy.boss_action_complete = true
+				spawn_executioner_familiar(game, enemy_index)
+			}
+			if enemy.boss_action_time >= 0.9 {
+				finish_boss_action(enemy, 2.8)
+			}
+		case .NONE:
+		}
+		return
+	}
+
+	if enemy.hurt_time > 0 && enemy.type_id == .FROST_GUARDIAN {
+		hp_ratio := f32(enemy.health)/f32(config.hits_to_kill)
+		if hp_ratio > 0.25 {
+			return
+		}
+	}
+
+	hp_ratio := f32(enemy.health)/f32(config.hits_to_kill)
+	if (enemy.type_id == .CTHULHU || enemy.type_id == .MECHA_GOLEM) &&
+	   hp_ratio <= 0.5 && !enemy.boss_phase_two {
+		enemy.boss_phase_two = true
+		enemy.boss_action = .PHASE_SHIFT
+		enemy.boss_action_time = 0
+		enemy.boss_action_complete = false
+		enemy.boss_invulnerable = 1.4
+		if enemy.type_id == .MECHA_GOLEM {
+			enemy.boss_arm_missing = true
+			enemy.boss_invulnerable = 3.0
+		}
+		return
+	}
+
+	if enemy.type_id == .CTHULHU && enemy.boss_phase_two {
+		enemy.orbit_phase += dt*1.6
+		target_x := game.player.position.x+math.cos(enemy.orbit_phase)*190
+		target_y := game.player.position.y-118+math.sin(enemy.orbit_phase*0.8)*55
+		enemy.position.x = move_towards(enemy.position.x, target_x, 86*dt)
+		enemy.position.y = move_towards(enemy.position.y, target_y, 76*dt)
+	}
+
+	if enemy.type_id == .EVIL_WIZARD || enemy.type_id == .EVIL_WIZARD_2 ||
+	   enemy.type_id == .FROST_GUARDIAN || enemy.type_id == .MECHA_GOLEM ||
+	   enemy.type_id == .UNDEAD_EXECUTIONER || enemy.type_id == .BRINGER_OF_DEATH {
+		chase_speed := config.move_speed
+		if enemy.type_id == .FROST_GUARDIAN && hp_ratio <= 0.25 {
+			chase_speed *= 1.6
+		}
+		if distance_x > config.attack_range*0.72 && enemy_can_walk_to_x(game, enemy, config,
+			enemy.position.x+sign_f32(game.player.position.x-enemy.position.x)*chase_speed*dt) {
+			enemy.position.x += sign_f32(game.player.position.x-enemy.position.x)*chase_speed*dt
+		}
+	}
+
+	if enemy.boss_cooldown > 0 {
+		return
+	}
+	#partial switch enemy.type_id {
+	case .EVIL_WIZARD, .EVIL_WIZARD_2:
+		if distance_x <= config.attack_range+22 && distance_y <= config.collision_height+game.player.radius {
+			begin_boss_action(enemy, .MELEE, 0)
+		}
+	case .FROST_GUARDIAN:
+		if distance_x <= config.attack_range+22 {
+			begin_boss_action(enemy, .MELEE, 0)
+		}
+	case .CTHULHU:
+		if distance_x <= 160 && distance_y <= 130 {
+			begin_boss_action(enemy, .STRONG_ATTACK, 0)
+			enemy.boss_attack_variant = 1
+		} else if distance_x <= config.attack_range {
+			begin_boss_action(enemy, .CTHULHU_WAVE, 0)
+			enemy.boss_attack_variant = 2
+			enemy.boss_target = game.player.position
+		}
+	case .BRINGER_OF_DEATH:
+		if distance_x <= 130 {
+			if enemy.boss_attack_variant == 0 {
+				enemy.boss_attack_variant = 1
+				begin_boss_action(enemy, .MELEE, 0)
+				enemy.boss_cooldown = 1.8
+			} else {
+				enemy.boss_attack_variant = 0
+				begin_boss_action(enemy, .STRONG_ATTACK, 0)
+				enemy.boss_cooldown = 2.8
+			}
+		} else if enemy.boss_special_cooldown <= 0 {
+			enemy.boss_action = .CAST
+			enemy.boss_action_time = 0
+			enemy.boss_target = game.player.position
+			enemy.boss_invulnerable = 3.3
+			enemy.boss_cooldown = 1
+			enemy.boss_special_cooldown = 6.5
+		}
+	case .MECHA_GOLEM:
+		if distance_x <= config.attack_range+30 {
+			begin_boss_action(enemy, .MELEE, 0)
+			enemy.boss_cooldown = 1.8
+		} else if enemy.boss_special_cooldown <= 0 {
+			enemy.boss_target = game.player.position
+			if enemy.boss_phase_two || distance_x > 360 {
+				enemy.boss_action = .LASER_CHARGE
+			} else {
+				enemy.boss_action = .ARM_THROW
+			}
+			enemy.boss_action_time = 0
+			enemy.boss_action_hit = false
+			enemy.boss_cooldown = enemy.boss_phase_two ? 1.3 : 1.6
+			enemy.boss_special_cooldown = enemy.boss_phase_two ? 2.8 : 4.2
+		}
+	case .UNDEAD_EXECUTIONER:
+		if distance_x <= config.attack_range+20 {
+			begin_boss_action(enemy, .MELEE, 0)
+			enemy.boss_cooldown = 1.05
+		} else if enemy.boss_special_cooldown <= 0 {
+			enemy.boss_special_cooldown = 5.2
+			if enemy.boss_attack_variant == 0 {
+				enemy.boss_attack_variant = 1
+				enemy.boss_action = .SUMMON
+			} else {
+				enemy.boss_attack_variant = 0
+				enemy.boss_action = .TELEPORT
+			}
+			enemy.boss_action_time = 0
+			enemy.boss_action_complete = false
+		}
+	case:
+	}
+}
+
+begin_boss_action :: proc(enemy: ^Enemy, action: Boss_Action, cooldown: f32) {
+	enemy.boss_action = action
+	enemy.boss_action_time = 0
+	enemy.boss_action_hit = false
+	enemy.boss_action_complete = false
+	enemy.boss_cooldown = cooldown
+}
+
+finish_boss_action :: proc(enemy: ^Enemy, cooldown: f32) {
+	enemy.boss_action = .NONE
+	enemy.boss_action_time = 0
+	enemy.boss_action_hit = false
+	enemy.boss_action_complete = false
+	enemy.boss_cooldown = cooldown
+}
+
+boss_attack_player :: proc(
+	game: ^Game_State,
+	enemy_index: int,
+	range_x, range_y: f32,
+	damage: int,
+) {
+	enemy := &game.level_run.enemies[enemy_index]
+	if enemy.boss_action_hit {
+		return
+	}
+	player := game.player.position
+	dx := player.x-enemy.position.x
+	in_front := (enemy.facing_left && dx <= 0) || (!enemy.facing_left && dx >= 0)
+	if abs_f32(dx) <= range_x &&
+	   abs_f32(player.y-enemy.position.y) <= range_y &&
+	   in_front {
+		enemy.boss_action_hit = true
+		apply_player_hit(game, enemy_index, damage, sign_f32(dx), game.player.config.hit_knockback)
+	}
+}
+
+spawn_executioner_familiar :: proc(game: ^Game_State, enemy_index: int) {
+	for i in 0..<MAX_ENEMY_PROJECTILES {
+		if game.level_run.projectiles[i].active {
+			continue
+		}
+		enemy := game.level_run.enemies[enemy_index]
+		delta := game.player.position-enemy.position
+		distance := max_f32(1, math.sqrt(delta.x*delta.x+delta.y*delta.y))
+		game.level_run.projectiles[i] = Enemy_Projectile{
+			type_id = .BAT,
+			position = enemy.position,
+			velocity = {delta.x/distance*135, delta.y/distance*135},
+			damage = 12,
+			source_enemy = enemy_index,
+			active = true,
+			homing = true,
+		}
+		game.level_run.projectile_count += 1
+		return
 	}
 }
 
@@ -242,13 +593,26 @@ enemy_can_walk_to_x :: proc(game: ^Game_State, enemy: ^Enemy, config: Creature_C
 	half_width := config.collision_width/2
 	for step in 0..<(step_count+1) {
 		x := start_x+(target_x-start_x)*f32(step)/f32(step_count)
-		if !level_has_ground_at(game.active_level, x-half_width) ||
-		   !level_has_ground_at(game.active_level, x) ||
-		   !level_has_ground_at(game.active_level, x+half_width) {
+		if !enemy_walk_support_at(game, enemy, x-half_width) ||
+		   !enemy_walk_support_at(game, enemy, x) ||
+		   !enemy_walk_support_at(game, enemy, x+half_width) {
 			return false
 		}
 	}
 	return true
+}
+
+enemy_walk_support_at :: proc(game: ^Game_State, enemy: ^Enemy, x: f32) -> bool {
+	if game.level_run.in_optional_room {
+		return x >= 0 && x <= play_area_width(game)
+	}
+	if lower_room_index_at_x(game.active_level, x) >= 0 {
+		return enemy.support_y >= LOWER_PASSAGE_FLOOR_Y-1
+	}
+	if enemy.support_y >= LOWER_PASSAGE_FLOOR_Y-1 {
+		return false
+	}
+	return level_has_ground_at(game.active_level, x)
 }
 
 enemy_melee_player :: proc(game: ^Game_State, enemy_index: int, damage: int, cooldown: f32) {

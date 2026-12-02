@@ -60,8 +60,8 @@ update_platformer_player :: proc(game: ^Game_State, dt: f32) {
 		}
 		player.position.x += player.action_direction * action_speed * dt
 		roll_movement_applied = true
-		resolve_lower_room_side_walls(player, previous_x, game.active_level)
-		if !level_ground_blocks_player_at(game.active_level, player.position.x, player.radius) {
+		resolve_lower_room_side_walls_for_game(player, previous_x, game)
+		if !level_ground_blocks_player_for_game(game, player.position.x, player.radius) {
 			player.action = .NONE
 			player.action_time = 0
 			player.grounded = false
@@ -122,16 +122,16 @@ update_platformer_player :: proc(game: ^Game_State, dt: f32) {
 	}
 	player.position.x += player.knockback_x*dt
 	player.knockback_x = approach_zero(player.knockback_x, 900*dt)
-	resolve_lower_room_side_walls(player, previous_x, game.active_level)
+	resolve_lower_room_side_walls_for_game(player, previous_x, game)
 
 	player.grounded = false
 	player.velocity_y += player.config.gravity*dt
 	player.position.y += player.velocity_y*dt
-	resolve_lower_room_ceiling(player, previous_y, game.active_level)
+	resolve_lower_room_ceiling_for_game(player, previous_y, game)
 	ground_y := level_ground_y_for_level(game.active_level)
 	previous_bottom := previous_y+player.radius
 	current_bottom := player.position.y+player.radius
-	if level_ground_blocks_player_at(game.active_level, player.position.x, player.radius) &&
+	if level_ground_blocks_player_for_game(game, player.position.x, player.radius) &&
 	   player.velocity_y >= 0 &&
 	   previous_bottom <= ground_y &&
 	   current_bottom >= ground_y {
@@ -248,12 +248,23 @@ update_player_attack :: proc(game: ^Game_State) {
 
 damage_enemy :: proc(game: ^Game_State, enemy_index: int, attack_serial: int, knockback: f32) -> bool {
 	enemy := &game.level_run.enemies[enemy_index]
-	if !enemy.alive || enemy.last_attack_serial == attack_serial {
+	if !enemy.alive || enemy.last_attack_serial == attack_serial || enemy.boss_invulnerable > 0 {
 		return false
 	}
 	enemy.health -= 1
 	enemy.last_attack_serial = attack_serial
-	enemy.hurt_time = 0.24
+	config := game.creature_catalog[int(enemy.type_id)]
+	enemy.hurt_time = 0
+	if enemy.type_id != .FROST_GUARDIAN ||
+	   f32(enemy.health)/f32(config.hits_to_kill) > 0.25 {
+		enemy.hurt_time = 0.42
+	}
+	if enemy.type_id == .FROST_GUARDIAN && enemy.hurt_time > 0 {
+		enemy.boss_action = .NONE
+		enemy.boss_action_time = 0
+		enemy.boss_action_hit = false
+		enemy.boss_cooldown = 0.3
+	}
 	if game.creature_catalog[int(enemy.type_id)].behavior != "turret" {
 		enemy.knockback_x = knockback
 	}

@@ -7,6 +7,21 @@ MAX_LEVEL_ENEMIES :: 8
 MAX_ENEMY_PROJECTILES :: 32
 ENEMY_DEATH_FADE_DURATION :: f32(0.45)
 
+Boss_Action :: enum {
+	NONE,
+	MELEE,
+	STRONG_ATTACK,
+	CTHULHU_WAVE,
+	CAST,
+	SPELL,
+	ARM_THROW,
+	LASER_CHARGE,
+	LASER_FIRE,
+	PHASE_SHIFT,
+	TELEPORT,
+	SUMMON,
+}
+
 Enemy :: struct {
 	type_id:            Creature_Type,
 	position:           rl.Vector2,
@@ -29,6 +44,19 @@ Enemy :: struct {
 	attack_cooldown:    f32,
 	melee_cooldown:     f32,
 	attack_animation:   f32,
+	animation_state:    Creature_Animation_State,
+	boss_action:        Boss_Action,
+	boss_action_time:   f32,
+	boss_cooldown:      f32,
+	boss_special_cooldown: f32,
+	boss_spell_tick:    f32,
+	boss_target:        rl.Vector2,
+	boss_phase_two:     bool,
+	boss_arm_missing:   bool,
+	boss_action_hit:    bool,
+	boss_action_complete: bool,
+	boss_invulnerable:  f32,
+	boss_attack_variant: int,
 	last_attack_serial: int,
 }
 
@@ -41,6 +69,7 @@ Enemy_Projectile :: struct {
 	source_enemy: int,
 	age:      f32,
 	active:   bool,
+	homing:   bool,
 }
 
 Level_Run :: struct {
@@ -154,11 +183,15 @@ update_enemies :: proc(game: ^Game_State, dt: f32) {
 		enemy := &run.enemies[i]
 		if !enemy.alive {
 			enemy.death_time += dt
+			enemy.animation_time += dt
+			enemy.animation_state = .DEATH
 			continue
 		}
 
 		visible := enemy_is_in_camera(&game.camera, enemy.position.x, 0)
 		config := game.creature_catalog[int(enemy.type_id)]
+		previous_x := enemy.position.x
+		previous_y := enemy.position.y
 		if visible {
 			enemy.animation_time += dt
 		}
@@ -166,6 +199,9 @@ update_enemies :: proc(game: ^Game_State, dt: f32) {
 		enemy.attack_cooldown = max_f32(0, enemy.attack_cooldown - dt)
 		enemy.melee_cooldown = max_f32(0, enemy.melee_cooldown - dt)
 		enemy.attack_animation = max_f32(0, enemy.attack_animation - dt)
+		enemy.boss_cooldown = max_f32(0, enemy.boss_cooldown-dt)
+		enemy.boss_special_cooldown = max_f32(0, enemy.boss_special_cooldown-dt)
+		enemy.boss_invulnerable = max_f32(0, enemy.boss_invulnerable-dt)
 		if visible && config.behavior != "turret" {
 			target_x := enemy.position.x+enemy.knockback_x*dt
 			if enemy_type_uses_flying_physics(config) || enemy_can_walk_to_x(game, enemy, config, target_x) {
@@ -176,8 +212,37 @@ update_enemies :: proc(game: ^Game_State, dt: f32) {
 		}
 		enemy.knockback_x = approach_zero(enemy.knockback_x, 700 * dt)
 		update_enemy_ai(game, i, dt, visible)
+		desired_animation := Creature_Animation_State.IDLE
+		if enemy.hurt_time > 0 && enemy.boss_invulnerable <= 0 {
+			desired_animation = .HURT
+		} else if enemy.boss_action != .NONE {
+			if enemy.boss_action == .STRONG_ATTACK {
+				desired_animation = .STRONG_ATTACK
+			} else if enemy.boss_action == .CTHULHU_WAVE ||
+			   enemy.boss_action == .CAST ||
+			   enemy.boss_action == .SPELL ||
+			   enemy.boss_action == .LASER_CHARGE ||
+			   enemy.boss_action == .LASER_FIRE ||
+			   enemy.boss_action == .PHASE_SHIFT ||
+			   enemy.boss_action == .TELEPORT ||
+			   enemy.boss_action == .SUMMON {
+				desired_animation = .SPECIAL
+			} else if enemy.boss_action == .MELEE || enemy.boss_action == .ARM_THROW {
+				desired_animation = .ATTACK
+			}
+		} else if enemy.attack_animation > 0 {
+			desired_animation = .ATTACK
+		} else if abs_f32(enemy.position.x-previous_x) > 0.1 ||
+		          abs_f32(enemy.position.y-previous_y) > 0.1 {
+			desired_animation = .MOVE
+		}
+		if enemy.animation_state != desired_animation {
+			enemy.animation_state = desired_animation
+			enemy.animation_time = 0
+		}
 		enemy.position.x = clamp_f32(enemy.position.x, 48, play_area_width(game) - 48)
-		if enemy.position.y > level_ground_y_for_level(game.active_level) {
+		if !game.level_run.in_optional_room &&
+		   enemy.position.y > level_ground_y_for_level(game.active_level) {
 			room_index := lower_room_index_at_x(game.active_level, enemy.home_x)
 			if room_index >= 0 {
 				room := lower_room_at(game.active_level, room_index)
@@ -189,13 +254,16 @@ update_enemies :: proc(game: ^Game_State, dt: f32) {
 				)
 			}
 		}
-		update_enemy_vertical_motion(enemy, config, dt, game.active_level)
+		update_enemy_vertical_motion(enemy, config, dt, game)
 	}
 
-	update_enemy_vertical_motion :: proc(enemy: ^Enemy, config: Creature_Config, dt: f32, level_id: int) {
-		if config.behavior == "flying" || config.behavior == "flying_melee" {
+	update_enemy_vertical_motion :: proc(enemy: ^Enemy, config: Creature_Config, dt: f32, game: ^Game_State) {
+		if config.behavior == "flying" || config.behavior == "flying_melee" ||
+		   (enemy.type_id == .CTHULHU && enemy.boss_phase_two) ||
+		   (enemy.type_id == .MECHA_GOLEM && enemy.boss_action == .PHASE_SHIFT) {
 			return
 		}
+		level_id := game.active_level
 		if config.behavior == "turret" {
 			enemy.position.y = enemy.support_y - config.collision_height / 2
 			enemy.velocity_y = 0
@@ -209,11 +277,30 @@ update_enemies :: proc(game: ^Game_State, dt: f32) {
 		ground_y := level_ground_y_for_level(level_id)
 		previous_bottom := previous_y+config.collision_height/2
 		current_bottom := enemy.position.y+config.collision_height/2
-		if level_has_ground_at(level_id, enemy.position.x) &&
+		room_index := -1
+		floor_y := ground_y
+		if game.level_run.in_optional_room {
+			floor_y = ground_y
+		} else {
+			room_index = lower_room_index_at_x(level_id, enemy.position.x)
+			if room_index >= 0 {
+				floor_y = LOWER_PASSAGE_FLOOR_Y
+			}
+		}
+		if (game.level_run.in_optional_room || room_index >= 0 || level_has_ground_at(level_id, enemy.position.x)) &&
 		   previous_bottom <= ground_y &&
-		   current_bottom >= ground_y {
-			enemy.position.y = ground_y - config.collision_height / 2
-			enemy.support_y = ground_y
+		   current_bottom >= floor_y {
+			enemy.position.y = floor_y-config.collision_height/2
+			enemy.support_y = floor_y
+			enemy.velocity_y = 0
+			enemy.grounded = true
+			return
+		}
+		if room_index >= 0 &&
+		   previous_bottom <= LOWER_PASSAGE_FLOOR_Y &&
+		   current_bottom >= LOWER_PASSAGE_FLOOR_Y {
+			enemy.position.y = LOWER_PASSAGE_FLOOR_Y-config.collision_height/2
+			enemy.support_y = LOWER_PASSAGE_FLOOR_Y
 			enemy.velocity_y = 0
 			enemy.grounded = true
 			return
@@ -307,6 +394,11 @@ update_enemy_projectiles :: proc(game: ^Game_State, dt: f32) {
 			continue
 		}
 		config := game.creature_catalog[int(projectile.type_id)]
+		if projectile.homing {
+			delta := game.player.position-projectile.position
+			distance := max_f32(1, math.sqrt(delta.x*delta.x+delta.y*delta.y))
+			projectile.velocity = {delta.x/distance*150, delta.y/distance*150}
+		}
 		projectile.position.x += projectile.velocity.x * dt
 		projectile.position.y += projectile.velocity.y * dt
 		projectile.velocity.y += projectile.gravity * dt
@@ -314,14 +406,20 @@ update_enemy_projectiles :: proc(game: ^Game_State, dt: f32) {
 		if projectile.age >= 6 ||
 		   projectile.position.x < 0 ||
 		   projectile.position.x > play_area_width(game) ||
-		   projectile.position.y > level_ground_y_for_level(game.active_level) + 60 {
+		   projectile.position.y > LOWER_PASSAGE_FLOOR_Y+80 {
 			projectile.active = false
 			run.projectile_count -= 1
 			continue
 		}
 
-		if abs_f32(projectile.position.x - game.player.position.x) < f32(config.projectile_frame_width) / 2 + game.player.radius &&
-		   abs_f32(projectile.position.y - game.player.position.y) < f32(config.projectile_frame_height) / 2 + game.player.radius {
+		hit_radius_x := f32(config.projectile_frame_width)/2
+		hit_radius_y := f32(config.projectile_frame_height)/2
+		if projectile.homing {
+			hit_radius_x = 18
+			hit_radius_y = 18
+		}
+		if abs_f32(projectile.position.x-game.player.position.x) < hit_radius_x+game.player.radius &&
+		   abs_f32(projectile.position.y-game.player.position.y) < hit_radius_y+game.player.radius {
 			apply_player_hit(game, projectile.source_enemy, projectile.damage, sign_f32(projectile.velocity.x), game.player.config.hit_knockback)
 			projectile.active = false
 			run.projectile_count -= 1
@@ -336,27 +434,31 @@ render_enemies :: proc(game: ^Game_State) {
 		if !enemy_should_render(enemy) {
 			continue
 		}
-		config := game.creature_catalog[int(enemy.type_id)]
-		texture := game.assets.creatures[int(enemy.type_id)].animation
 		if !enemy.alive {
 			render_enemy_death_effect(enemy)
 		}
-		frame_index := int(enemy.animation_time*config.animation_fps) % config.frame_count
-		if enemy.attack_animation > 0 {
-			frame_index = int((0.7-enemy.attack_animation)*config.animation_fps) % config.frame_count
-		}
+		config := game.creature_catalog[int(enemy.type_id)]
+		state := enemy.animation_state
 		if !enemy.alive {
-			frame_index = config.frame_count - 1
+			state = .DEATH
 		}
-		source_x := f32(frame_index * config.frame_width)
-		source_width := f32(config.frame_width)
-		source_y := f32(config.frame_row*config.frame_height)
+		clip := creature_animation_clip(config, state)
+		texture := game.assets.creatures[int(enemy.type_id)].animations[int(state)]
+		frame_index := int(enemy.animation_time*clip.fps)
+		if state == .IDLE || state == .MOVE {
+			frame_index %= clip.frame_count
+		} else {
+			frame_index = min_int(frame_index, clip.frame_count-1)
+		}
+		source_width := f32(clip.frame_width)
+		source_x := f32(frame_index)*source_width
+		source_y := f32(clip.frame_row*clip.frame_height)
 		if !enemy.facing_left {
 			source_x += source_width
 			source_width = -source_width
 		}
 		tint := rl.WHITE
-		if enemy.hurt_time > 0 {
+		if enemy.hurt_time > 0 && enemy.boss_invulnerable <= 0 {
 			tint = rl.Color{255, 88, 88, 255}
 		} else if !enemy.alive {
 			alpha := u8(clamp_f32(255 * (1 - enemy.death_time / ENEMY_DEATH_FADE_DURATION), 0, 255))
@@ -364,7 +466,7 @@ render_enemies :: proc(game: ^Game_State) {
 		}
 		rl.DrawTexturePro(
 			texture,
-			rl.Rectangle{source_x, source_y, source_width, f32(config.frame_height)},
+			rl.Rectangle{source_x, source_y, source_width, f32(clip.frame_height)},
 			rl.Rectangle{
 				enemy.position.x-config.render_width/2,
 				enemy.position.y-config.render_height/2,
@@ -375,6 +477,92 @@ render_enemies :: proc(game: ^Game_State) {
 			0,
 			tint,
 		)
+		if enemy.alive && enemy.boss_action == .SPELL {
+			rl.DrawCircleLines(
+				i32(enemy.boss_target.x),
+				i32(enemy.boss_target.y),
+				42+math.sin(enemy.boss_action_time*8)*5,
+				rl.Color{196, 75, 235, 230},
+			)
+			rl.DrawCircleLines(i32(enemy.boss_target.x), i32(enemy.boss_target.y), 27, rl.Color{240, 158, 255, 220})
+		} else if enemy.alive && enemy.boss_action == .CTHULHU_WAVE {
+			radius := 18+enemy.boss_action_time*145
+			rl.DrawCircleLines(i32(enemy.boss_target.x), i32(enemy.boss_target.y), radius, rl.Color{97, 236, 153, 235})
+			rl.DrawCircleLines(i32(enemy.boss_target.x), i32(enemy.boss_target.y), radius*0.72, rl.Color{161, 255, 198, 180})
+		} else if enemy.alive && enemy.boss_action == .LASER_CHARGE {
+			laser_clip := config.laser_charge_clip
+			laser_texture := game.assets.creatures[int(enemy.type_id)].laser_charge
+			if laser_clip.frame_count > 0 && rl.IsTextureValid(laser_texture) {
+				frame := min_int(int(enemy.boss_action_time*laser_clip.fps), laser_clip.frame_count-1)
+				source := rl.Rectangle{
+					f32(frame*laser_clip.frame_width),
+					f32(laser_clip.frame_row*laser_clip.frame_height),
+					f32(laser_clip.frame_width),
+					f32(laser_clip.frame_height),
+				}
+				if laser_clip.vertical {
+					source.x = 0
+					source.y = f32((laser_clip.frame_row+frame)*laser_clip.frame_height)
+				}
+				x_offset := f32(44)
+				if enemy.facing_left {
+					x_offset = -x_offset
+				}
+				rl.DrawTexturePro(
+					laser_texture,
+					source,
+					rl.Rectangle{enemy.position.x+x_offset-45, enemy.position.y-70, 90, 60},
+					rl.Vector2{0, 0},
+					0,
+					rl.WHITE,
+				)
+			}
+		} else if enemy.alive && enemy.boss_action == .LASER_FIRE {
+			laser_clip := config.laser_clip
+			laser_texture := game.assets.creatures[int(enemy.type_id)].laser
+			if laser_clip.frame_count > 0 && rl.IsTextureValid(laser_texture) {
+				frame := min_int(int(enemy.boss_action_time*laser_clip.fps), laser_clip.frame_count-1)
+				source_width := f32(laser_clip.frame_width)
+				source_x := f32(frame*laser_clip.frame_width)
+				source_y := f32(laser_clip.frame_row*laser_clip.frame_height)
+				if laser_clip.vertical {
+					source_x = 0
+					source_y = f32((laser_clip.frame_row+frame)*laser_clip.frame_height)
+				}
+				dest_x := enemy.position.x
+				beam_left := enemy.boss_target.x < enemy.position.x
+				if beam_left {
+					source_x += source_width
+					source_width = -source_width
+					dest_x -= 760
+				}
+				rl.DrawTexturePro(
+					laser_texture,
+					rl.Rectangle{
+						source_x,
+						source_y,
+						source_width,
+						f32(laser_clip.frame_height),
+					},
+					rl.Rectangle{dest_x, enemy.position.y-42, 760, 84},
+					rl.Vector2{0, 0},
+					0,
+					rl.WHITE,
+				)
+			}
+		}
+		if enemy.alive && enemy.type_id == .MECHA_GOLEM && enemy.boss_arm_missing {
+			arm_side := f32(1)
+			if enemy.facing_left {
+				arm_side = -1
+			}
+			stump := rl.Vector2{
+				enemy.position.x+arm_side*config.render_width*0.28,
+				enemy.position.y-8,
+			}
+			rl.DrawCircleV(stump, 13, rl.Color{45, 43, 48, 245})
+			rl.DrawCircleLines(i32(stump.x), i32(stump.y), 14, rl.Color{149, 133, 116, 255})
+		}
 	}
 
 	for i in 0..<MAX_ENEMY_PROJECTILES {
@@ -383,28 +571,48 @@ render_enemies :: proc(game: ^Game_State) {
 			continue
 		}
 		config := game.creature_catalog[int(projectile.type_id)]
-		texture := game.assets.creatures[int(projectile.type_id)].projectile
-		frame_index := int(projectile.age / 0.08) % config.projectile_frame_count
-		source_width := f32(config.projectile_frame_width)
-		source_x := f32(frame_index) * source_width
-		if projectile.velocity.x > 0 {
-			source_x += source_width
-			source_width = -source_width
+		if projectile.homing {
+			clip := creature_animation_clip(config, .MOVE)
+			texture := game.assets.creatures[int(projectile.type_id)].animations[int(Creature_Animation_State.MOVE)]
+			frame := int(projectile.age*clip.fps)%clip.frame_count
+			source_width := f32(clip.frame_width)
+			source_x := f32(frame)*source_width
+			if projectile.velocity.x > 0 {
+				source_x += source_width
+				source_width = -source_width
+			}
+			rl.DrawTexturePro(
+				texture,
+				rl.Rectangle{source_x, f32(clip.frame_row*clip.frame_height), source_width, f32(clip.frame_height)},
+				rl.Rectangle{projectile.position.x-32, projectile.position.y-27, 64, 54},
+				rl.Vector2{0, 0},
+				0,
+				rl.Color{225, 205, 255, 255},
+			)
+		} else if config.projectile_frame_count > 0 {
+			texture := game.assets.creatures[int(projectile.type_id)].projectile
+			frame_index := int(projectile.age/0.08)%config.projectile_frame_count
+			source_width := f32(config.projectile_frame_width)
+			source_x := f32(frame_index)*source_width
+			if projectile.velocity.x > 0 {
+				source_x += source_width
+				source_width = -source_width
+			}
+			scale := f32(1.4)
+			rl.DrawTexturePro(
+				texture,
+				rl.Rectangle{source_x, 0, source_width, f32(config.projectile_frame_height)},
+				rl.Rectangle{
+					projectile.position.x-f32(config.projectile_frame_width)*scale/2,
+					projectile.position.y-f32(config.projectile_frame_height)*scale/2,
+					f32(config.projectile_frame_width)*scale,
+					f32(config.projectile_frame_height)*scale,
+				},
+				rl.Vector2{0, 0},
+				0,
+				rl.WHITE,
+			)
 		}
-		scale := f32(1.4)
-		rl.DrawTexturePro(
-			texture,
-			rl.Rectangle{source_x, 0, source_width, f32(config.projectile_frame_height)},
-			rl.Rectangle{
-				projectile.position.x - f32(config.projectile_frame_width) * scale / 2,
-				projectile.position.y - f32(config.projectile_frame_height) * scale / 2,
-				f32(config.projectile_frame_width) * scale,
-				f32(config.projectile_frame_height) * scale,
-			},
-			rl.Vector2{0, 0},
-			0,
-			rl.WHITE,
-		)
 	}
 }
 

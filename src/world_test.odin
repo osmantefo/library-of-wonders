@@ -99,6 +99,184 @@ test_enemies_disappear_after_death_in_every_book :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_creature_animation_profiles_resolve_valid_clips :: proc(t: ^testing.T) {
+	catalog := load_creature_catalog()
+	defer delete_creature_catalog(&catalog)
+	for type_id in 0..<CREATURE_COUNT {
+		config := catalog[type_id]
+		for state_index in 0..<CREATURE_ANIMATION_STATE_COUNT {
+			clip := creature_animation_clip(config, Creature_Animation_State(state_index))
+			testing.expect(t, clip.sprite_path != "")
+			testing.expect(t, clip.frame_width > 0 && clip.frame_height > 0)
+			testing.expect(t, clip.frame_count > 0 && clip.fps > 0)
+		}
+	}
+	testing.expect_value(t, catalog[int(Creature_Type.NECROMANCER)].attack_clip.frame_width, 128)
+	testing.expect_value(t, catalog[int(Creature_Type.BRINGER_OF_DEATH)].strong_attack_clip.frame_count, 8)
+	testing.expect_value(t, catalog[int(Creature_Type.FROST_GUARDIAN)].hurt_clip.frame_row, 3)
+}
+
+@(test)
+test_boss_attacks_use_one_active_hit_and_phase_invulnerability :: proc(t: ^testing.T) {
+	catalog := load_creature_catalog()
+	defer delete_creature_catalog(&catalog)
+	game := Game_State{
+		creature_catalog = catalog,
+		screen = .LEVEL,
+		player = Player{health = 100, max_health = 100, position = {80, 120}},
+	}
+	game.level_run.enemy_count = 1
+	game.level_run.enemies[0] = Enemy{
+		type_id = .CTHULHU,
+		position = {100, 120},
+		health = catalog[int(Creature_Type.CTHULHU)].hits_to_kill,
+		alive = true,
+		facing_left = true,
+	}
+	boss_attack_player(&game, 0, 100, 80, 14)
+	testing.expect_value(t, game.player.health, 86)
+	boss_attack_player(&game, 0, 100, 80, 14)
+	testing.expect_value(t, game.player.health, 86)
+
+	game.level_run.enemies[0].type_id = .MECHA_GOLEM
+	game.level_run.enemies[0].health = catalog[int(Creature_Type.MECHA_GOLEM)].hits_to_kill/2
+	game.level_run.enemies[0].boss_invulnerable = 2
+	testing.expect_value(t, damage_enemy(&game, 0, 2, 0), false)
+	testing.expect_value(t, game.level_run.enemies[0].health, catalog[int(Creature_Type.MECHA_GOLEM)].hits_to_kill/2)
+}
+
+@(test)
+test_hidden_bosses_start_their_melee_and_ranged_attacks :: proc(t: ^testing.T) {
+	catalog := load_creature_catalog()
+	defer delete_creature_catalog(&catalog)
+	boss_types := [7]Creature_Type{
+		.EVIL_WIZARD,
+		.EVIL_WIZARD_2,
+		.FROST_GUARDIAN,
+		.MECHA_GOLEM,
+		.BRINGER_OF_DEATH,
+		.CTHULHU,
+		.UNDEAD_EXECUTIONER,
+	}
+	for type_id in boss_types {
+		config := catalog[int(type_id)]
+		game := Game_State{
+			active_level = 1,
+			creature_catalog = catalog,
+			player = Player{position = {130, 491}, health = 100, max_health = 100},
+		}
+		game.level_run.enemy_count = 1
+		game.level_run.enemies[0] = Enemy{
+			type_id = type_id,
+			position = {100, 491},
+			health = config.hits_to_kill,
+			alive = true,
+		}
+		update_boss_ai(&game, 0, 1.0/60, true, config, 30, 0)
+		if type_id == .CTHULHU {
+			testing.expect_value(t, game.level_run.enemies[0].boss_action, Boss_Action.STRONG_ATTACK)
+		} else {
+			testing.expect_value(t, game.level_run.enemies[0].boss_action, Boss_Action.MELEE)
+		}
+	}
+
+	type_id := Creature_Type.BRINGER_OF_DEATH
+	config := catalog[int(type_id)]
+	game := Game_State{
+		active_level = 1,
+		creature_catalog = catalog,
+		player = Player{position = {500, 491}, health = 100, max_health = 100},
+	}
+	game.level_run.enemies[0] = Enemy{
+		type_id = type_id,
+		position = {100, 491},
+		health = config.hits_to_kill,
+		alive = true,
+	}
+	update_boss_ai(&game, 0, 1.0/60, true, config, 400, 0)
+	testing.expect_value(t, game.level_run.enemies[0].boss_action, Boss_Action.CAST)
+	testing.expect_value(t, game.level_run.enemies[0].boss_invulnerable > 0, true)
+	for frame in 0..<60 {
+		game.level_run.enemies[0].boss_invulnerable = max_f32(0, game.level_run.enemies[0].boss_invulnerable-1.0/60)
+		update_boss_ai(&game, 0, 1.0/60, true, config, 400, 0)
+	}
+	testing.expect_value(t, game.level_run.enemies[0].boss_action, Boss_Action.SPELL)
+
+	type_id = .CTHULHU
+	config = catalog[int(type_id)]
+	game = Game_State{
+		active_level = 1,
+		creature_catalog = catalog,
+		player = Player{position = {400, 491}, health = 100, max_health = 100},
+	}
+	game.level_run.enemies[0] = Enemy{type_id = type_id, position = {100, 491}, health = config.hits_to_kill, alive = true}
+	update_boss_ai(&game, 0, 1.0/60, true, config, 300, 0)
+	testing.expect_value(t, game.level_run.enemies[0].boss_action, Boss_Action.CTHULHU_WAVE)
+
+	type_id = .MECHA_GOLEM
+	config = catalog[int(type_id)]
+	game = Game_State{
+		active_level = 1,
+		creature_catalog = catalog,
+		player = Player{position = {500, 491}, health = 100, max_health = 100},
+	}
+	game.level_run.enemies[0] = Enemy{type_id = type_id, position = {100, 491}, health = config.hits_to_kill, alive = true}
+	update_boss_ai(&game, 0, 1.0/60, true, config, 400, 0)
+	testing.expect_value(t, game.level_run.enemies[0].boss_action, Boss_Action.LASER_CHARGE)
+	for frame in 0..<64 {
+		update_boss_ai(&game, 0, 1.0/60, true, config, 400, 0)
+	}
+	testing.expect_value(t, game.level_run.enemies[0].boss_action, Boss_Action.LASER_FIRE)
+
+	type_id = .UNDEAD_EXECUTIONER
+	config = catalog[int(type_id)]
+	game = Game_State{
+		active_level = 1,
+		creature_catalog = catalog,
+		player = Player{position = {400, 491}, health = 100, max_health = 100},
+	}
+	game.level_run.enemies[0] = Enemy{type_id = type_id, position = {100, 491}, health = config.hits_to_kill, alive = true}
+	update_boss_ai(&game, 0, 1.0/60, true, config, 300, 0)
+	testing.expect_value(t, game.level_run.enemies[0].boss_action, Boss_Action.SUMMON)
+	for frame in 0..<30 {
+		update_boss_ai(&game, 0, 1.0/60, true, config, 300, 0)
+	}
+	testing.expect_value(t, game.level_run.projectiles[0].homing, true)
+}
+
+@(test)
+test_mecha_phase_transition_returns_to_ground_with_missing_arm :: proc(t: ^testing.T) {
+	catalog := load_creature_catalog()
+	defer delete_creature_catalog(&catalog)
+	game := Game_State{
+		active_level = 1,
+		creature_catalog = catalog,
+		player = Player{position = {800, 440}},
+	}
+	config := catalog[int(Creature_Type.MECHA_GOLEM)]
+	game.level_run.enemies[0] = Enemy{
+		type_id = .MECHA_GOLEM,
+		position = {500, 491},
+		support_y = 560,
+		health = config.hits_to_kill/2,
+		alive = true,
+	}
+	update_boss_ai(&game, 0, 1.0/60, true, config, 300, 51)
+	testing.expect_value(t, game.level_run.enemies[0].boss_phase_two, true)
+	testing.expect_value(t, game.level_run.enemies[0].boss_arm_missing, true)
+	for frame in 0..<240 {
+		game.level_run.enemies[0].boss_invulnerable = max_f32(0, game.level_run.enemies[0].boss_invulnerable-1.0/60)
+		update_boss_ai(&game, 0, 1.0/60, true, config, 300, 51)
+		if game.level_run.enemies[0].boss_action == .NONE {
+			break
+		}
+	}
+	testing.expect_value(t, game.level_run.enemies[0].boss_action, Boss_Action.NONE)
+	testing.expect(t, abs_f32(game.level_run.enemies[0].position.y-491) < 2)
+	testing.expect_value(t, game.level_run.enemies[0].boss_invulnerable, 0.0)
+}
+
+@(test)
 test_level_checkpoints_activate_in_order :: proc(t: ^testing.T) {
 	game := Game_State{active_level = 0}
 	game.level_run.checkpoint_x = 120
@@ -237,6 +415,12 @@ test_ground_enemies_stop_before_pits_and_lower_shafts :: proc(t: ^testing.T) {
 	enemy.position = {1700, level_ground_y_for_level(1)}
 	enemy.support_y = level_ground_y_for_level(1)
 	testing.expect_value(t, enemy_can_walk_to_x(&game, &enemy, config, 1850), false)
+
+	room := lower_room_at(1, 0)
+	enemy.position = {room.start_x+(room.end_x-room.start_x)/2, LOWER_PASSAGE_FLOOR_Y-config.collision_height/2}
+	enemy.support_y = LOWER_PASSAGE_FLOOR_Y
+	testing.expect_value(t, enemy_can_walk_to_x(&game, &enemy, config, enemy.position.x+60), true)
+	testing.expect_value(t, enemy_can_walk_to_x(&game, &enemy, config, room.end_x+config.collision_width), false)
 }
 
 @(test)
@@ -862,6 +1046,34 @@ test_halls_have_three_floors_and_open_books :: proc(t: ^testing.T) {
             			testing.expect_value(t, resolve_lower_room_ceiling(&player, previous_y, level_id), true)
             		}
             	}
+            }
+
+            @(test)
+            test_every_lower_room_has_a_safe_floor_and_exit_steps :: proc(t: ^testing.T) {
+            	for level_id in 1..<6 {
+            		for room_index in 0..<lower_room_count(level_id) {
+            			room := lower_room_at(level_id, room_index)
+            			game := Game_State{
+            				active_level = level_id,
+            				player = Player{radius = 13, position = {room.entry_x, LOWER_PASSAGE_FLOOR_Y-2}, velocity_y = 300},
+            			}
+            			previous_y := LOWER_PASSAGE_FLOOR_Y-30
+            			testing.expect_value(t, resolve_player_platform_landing_for_game(&game.player, previous_y, &game), true)
+            			testing.expect_value(t, game.player.position.y, LOWER_PASSAGE_FLOOR_Y-game.player.radius)
+            			for step_index in 0..<LOWER_ROOM_ESCAPE_STEP_COUNT {
+            				platform := lower_room_escape_platform(room, step_index)
+            				testing.expect(t, platform.bounds.y < LOWER_PASSAGE_FLOOR_Y)
+            				testing.expect(t, platform.bounds.y >= level_ground_y_for_level(level_id))
+            				testing.expect_value(t, platform.bounds.x+platform.bounds.width/2, room.entry_x)
+            			}
+            		}
+            	}
+
+            	optional_game := Game_State{
+            		active_level = 4,
+            		level_run = Level_Run{in_optional_room = true},
+            	}
+            	testing.expect_value(t, level_ground_blocks_player_for_game(&optional_game, 580, 13), true)
             }
 
             @(test)
