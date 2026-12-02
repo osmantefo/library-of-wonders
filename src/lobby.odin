@@ -210,7 +210,9 @@ render_lobby :: proc(game: ^Game_State) {
     rl.DrawRectangle(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT, room.color)
     rl.DrawRectangle(0, 64, WINDOW_WIDTH, 4, rl.Color{12, 11, 27, 180})
     rl.DrawRectangle(0, WINDOW_HEIGHT - 64, WINDOW_WIDTH, 4, rl.Color{12, 11, 27, 180})
-    render_lobby_floor_decor(game.floor_index, room.floor_y[game.floor_index])
+    for floor_index in 0..<room.floor_count {
+        render_lobby_floor_decor(floor_index, room.floor_y[floor_index])
+    }
 
     for floor_index in 0..<room.floor_count {
         floor_y := room.floor_y[floor_index]
@@ -227,9 +229,7 @@ render_lobby :: proc(game: ^Game_State) {
     for book_index in 0..<room.book_count {
         book_id := room.book_ids[book_index]
         book := game.world.books[book_id]
-        if book.floor_index == game.floor_index {
-            render_book(game, book)
-        }
+        render_book(game, book)
     }
     render_player(game.player, game.assets)
 	if room.is_lobby {

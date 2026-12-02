@@ -3,6 +3,14 @@ package main
 import "core:math"
 import rl "vendor:raylib"
 
+boss_scaled_damage :: proc(damage: int) -> int {
+	scaled := damage*3/4
+	if scaled < 1 {
+		return 1
+	}
+	return scaled
+}
+
 enemy_is_in_camera :: proc(camera: ^rl.Camera2D, world_x, margin: f32) -> bool {
 	half_width := camera.offset.x / camera.zoom
 	return abs_f32(world_x - camera.target.x) <= half_width + margin
@@ -98,9 +106,9 @@ update_boss_ai :: proc(
 		case .CTHULHU_WAVE:
 			if !enemy.boss_action_hit && enemy.boss_action_time >= 0.48 {
 				enemy.boss_action_hit = true
-				if abs_f32(game.player.position.x-enemy.boss_target.x) <= 135 &&
-				   abs_f32(game.player.position.y-enemy.boss_target.y) <= 95 {
-					apply_player_hit(game, enemy_index, config.attack_damage+6, sign_f32(game.player.position.x-enemy.boss_target.x), 300)
+				if abs_f32(game.player.position.x-enemy.boss_target.x) <= 100 &&
+				   abs_f32(game.player.position.y-enemy.boss_target.y) <= 75 {
+					apply_player_hit(game, enemy_index, boss_scaled_damage(config.attack_damage+6), sign_f32(game.player.position.x-enemy.boss_target.x), 300)
 				}
 			}
 			if enemy.boss_action_time >= 0.9 {
@@ -120,7 +128,7 @@ update_boss_ai :: proc(
 				enemy.boss_spell_tick = 0
 				if abs_f32(game.player.position.x-enemy.boss_target.x) <= 68 &&
 				   abs_f32(game.player.position.y-enemy.boss_target.y) <= 72 {
-					apply_player_hit(game, enemy_index, 6, sign_f32(game.player.position.x-enemy.boss_target.x), 220)
+					apply_player_hit(game, enemy_index, boss_scaled_damage(6), sign_f32(game.player.position.x-enemy.boss_target.x), 220)
 				}
 			}
 			if enemy.boss_action_time >= 2.35 {
@@ -135,7 +143,7 @@ update_boss_ai :: proc(
 						projectile := &game.level_run.projectiles[i]
 						if projectile.active && projectile.source_enemy == enemy_index {
 							projectile.velocity = {sign_f32(enemy.boss_target.x-enemy.position.x)*360, 0}
-							projectile.damage = config.projectile_damage
+							projectile.damage = boss_scaled_damage(config.projectile_damage)
 							break
 						}
 					}
@@ -143,6 +151,14 @@ update_boss_ai :: proc(
 			}
 			if enemy.boss_action_time >= 0.85 {
 				finish_boss_action(enemy, enemy.boss_phase_two ? 1.25 : 2.0)
+			}
+		case .WIZARD_FIREBALL:
+			if !enemy.boss_action_hit && enemy.boss_action_time >= 0.34 {
+				enemy.boss_action_hit = true
+				spawn_wizard_fireball(game, enemy_index)
+			}
+			if enemy.boss_action_time >= 0.82 {
+				finish_boss_action(enemy, 0.35)
 			}
 		case .LASER_CHARGE:
 			if enemy.boss_action_time >= 1.05 {
@@ -156,7 +172,7 @@ update_boss_ai :: proc(
 				if sign_f32(game.player.position.x-enemy.position.x) == sign_f32(enemy.boss_target.x-enemy.position.x) &&
 				   abs_f32(game.player.position.y-enemy.position.y) <= 72 &&
 				   abs_f32(game.player.position.x-enemy.position.x) <= 760 {
-					apply_player_hit(game, enemy_index, 32, sign_f32(game.player.position.x-enemy.position.x), 340)
+					apply_player_hit(game, enemy_index, boss_scaled_damage(32), sign_f32(game.player.position.x-enemy.position.x), 340)
 				}
 			}
 			if enemy.boss_action_time >= 0.25 {
@@ -248,9 +264,18 @@ update_boss_ai :: proc(
 		if enemy.type_id == .FROST_GUARDIAN && hp_ratio <= 0.25 {
 			chase_speed *= 1.6
 		}
-		if distance_x > config.attack_range*0.72 && enemy_can_walk_to_x(game, enemy, config,
-			enemy.position.x+sign_f32(game.player.position.x-enemy.position.x)*chase_speed*dt) {
-			enemy.position.x += sign_f32(game.player.position.x-enemy.position.x)*chase_speed*dt
+		move_direction := sign_f32(game.player.position.x-enemy.position.x)
+		should_move := distance_x > config.attack_range*0.72
+		if enemy.type_id == .EVIL_WIZARD || enemy.type_id == .EVIL_WIZARD_2 {
+			should_move = distance_x > config.attack_range*1.4
+			if distance_x < config.attack_range*0.72 {
+				move_direction *= -1
+				should_move = true
+			}
+		}
+		if should_move && enemy_can_walk_to_x(game, enemy, config,
+			enemy.position.x+move_direction*chase_speed*dt) {
+			enemy.position.x += move_direction*chase_speed*dt
 		}
 	}
 
@@ -261,6 +286,9 @@ update_boss_ai :: proc(
 	case .EVIL_WIZARD, .EVIL_WIZARD_2:
 		if distance_x <= config.attack_range+22 && distance_y <= config.collision_height+game.player.radius {
 			begin_boss_action(enemy, .MELEE, 0)
+		} else if distance_x <= config.aggro_range && enemy.boss_special_cooldown <= 0 {
+			begin_boss_action(enemy, .WIZARD_FIREBALL, 0)
+			enemy.boss_special_cooldown = 2.4
 		}
 	case .FROST_GUARDIAN:
 		if distance_x <= config.attack_range+22 {
@@ -307,8 +335,19 @@ update_boss_ai :: proc(
 			}
 			enemy.boss_action_time = 0
 			enemy.boss_action_hit = false
-			enemy.boss_cooldown = enemy.boss_phase_two ? 1.3 : 1.6
-			enemy.boss_special_cooldown = enemy.boss_phase_two ? 2.8 : 4.2
+			if hp_ratio <= 0.25 {
+				enemy.boss_cooldown = 0.8
+				enemy.boss_special_cooldown = 1.55
+			} else if enemy.boss_phase_two {
+				enemy.boss_cooldown = 1.0
+				enemy.boss_special_cooldown = 2.1
+			} else if hp_ratio <= 0.75 {
+				enemy.boss_cooldown = 1.4
+				enemy.boss_special_cooldown = 3.7
+			} else {
+				enemy.boss_cooldown = 1.6
+				enemy.boss_special_cooldown = 5.2
+			}
 		}
 	case .UNDEAD_EXECUTIONER:
 		if distance_x <= config.attack_range+20 {
@@ -327,6 +366,29 @@ update_boss_ai :: proc(
 			enemy.boss_action_complete = false
 		}
 	case:
+	}
+}
+
+spawn_wizard_fireball :: proc(game: ^Game_State, enemy_index: int) {
+	for i in 0..<MAX_ENEMY_PROJECTILES {
+		if game.level_run.projectiles[i].active {
+			continue
+		}
+		enemy := game.level_run.enemies[enemy_index]
+		config := game.creature_catalog[int(enemy.type_id)]
+		delta := game.player.position-enemy.position
+		distance := max_f32(1, math.sqrt(delta.x*delta.x+delta.y*delta.y))
+		speed := config.projectile_speed
+		game.level_run.projectiles[i] = Enemy_Projectile{
+			type_id = enemy.type_id,
+			position = {enemy.position.x, enemy.position.y-20},
+			velocity = {delta.x/distance*speed, delta.y/distance*speed},
+			damage = boss_scaled_damage(config.projectile_damage),
+			source_enemy = enemy_index,
+			active = true,
+		}
+		game.level_run.projectile_count += 1
+		return
 	}
 }
 
@@ -363,7 +425,7 @@ boss_attack_player :: proc(
 	   abs_f32(player.y-enemy.position.y) <= range_y &&
 	   in_front {
 		enemy.boss_action_hit = true
-		apply_player_hit(game, enemy_index, damage, sign_f32(dx), game.player.config.hit_knockback)
+		apply_player_hit(game, enemy_index, boss_scaled_damage(damage), sign_f32(dx), game.player.config.hit_knockback)
 	}
 }
 
@@ -379,7 +441,7 @@ spawn_executioner_familiar :: proc(game: ^Game_State, enemy_index: int) {
 			type_id = .BAT,
 			position = enemy.position,
 			velocity = {delta.x/distance*135, delta.y/distance*135},
-			damage = 12,
+			damage = boss_scaled_damage(12),
 			source_enemy = enemy_index,
 			active = true,
 			homing = true,

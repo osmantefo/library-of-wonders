@@ -2,6 +2,9 @@ package main
 
 import "core:testing"
 import "core:encoding/json"
+import "core:c"
+import "core:strings"
+import rl "vendor:raylib"
 
 @(test)
 test_player_config_loads_from_data_file :: proc(t: ^testing.T) {
@@ -88,12 +91,13 @@ test_enemies_disappear_after_death_in_every_book :: proc(t: ^testing.T) {
 				last_attack_serial = -1,
 			}
 			testing.expect_value(t, damage_enemy(&game, 0, 1, 0), true)
-			testing.expect_value(t, enemy_should_render(game.level_run.enemies[0]), true)
+			death_duration := enemy_death_fade_duration(catalog[type_id])
+			testing.expect_value(t, enemy_should_render(game.level_run.enemies[0], death_duration), true)
 
-			for frame in 0..<30 {
+			for frame in 0..<int(death_duration*60)+1 {
 				update_enemies(&game, 1.0/60)
 			}
-			testing.expect_value(t, enemy_should_render(game.level_run.enemies[0]), false)
+			testing.expect_value(t, enemy_should_render(game.level_run.enemies[0], death_duration), false)
 		}
 	}
 }
@@ -114,6 +118,33 @@ test_creature_animation_profiles_resolve_valid_clips :: proc(t: ^testing.T) {
 	testing.expect_value(t, catalog[int(Creature_Type.NECROMANCER)].attack_clip.frame_width, 128)
 	testing.expect_value(t, catalog[int(Creature_Type.BRINGER_OF_DEATH)].strong_attack_clip.frame_count, 8)
 	testing.expect_value(t, catalog[int(Creature_Type.FROST_GUARDIAN)].hurt_clip.frame_row, 3)
+	nightborne := catalog[int(Creature_Type.NIGHTBORNE)]
+	testing.expect_value(t, creature_animation_clip(nightborne, .IDLE).vertical, true)
+	testing.expect_value(t, creature_animation_clip(nightborne, .IDLE).frame_count, 9)
+	testing.expect_value(t, creature_animation_clip(nightborne, .MOVE).frame_count, 6)
+	testing.expect_value(t, creature_animation_clip(nightborne, .ATTACK).frame_count, 12)
+}
+
+@(test)
+test_nightborne_gifs_decode_as_full_frame_strips :: proc(t: ^testing.T) {
+	paths := [5]string{
+		"assets/texture/enemies/NightBorne/NightBorne_idle.gif",
+		"assets/texture/enemies/NightBorne/NightBorne_run.gif",
+		"assets/texture/enemies/NightBorne/NightBorne_attack.gif",
+		"assets/texture/enemies/NightBorne/NightBorne_hurt.gif",
+		"assets/texture/enemies/NightBorne/NightBorne_death..gif",
+	}
+	expected_frames := [5]c.int{9, 6, 12, 5, 23}
+	for i in 0..<len(paths) {
+		frame_count: c.int
+		path := strings.clone_to_cstring(paths[i], context.temp_allocator)
+		image := rl.LoadImageAnim(path, &frame_count)
+		testing.expect_value(t, rl.IsImageValid(image), true)
+		testing.expect_value(t, frame_count, expected_frames[i])
+		testing.expect_value(t, image.width, 240)
+		testing.expect_value(t, image.height, 240)
+		rl.UnloadImage(image)
+	}
 }
 
 @(test)
@@ -134,15 +165,99 @@ test_boss_attacks_use_one_active_hit_and_phase_invulnerability :: proc(t: ^testi
 		facing_left = true,
 	}
 	boss_attack_player(&game, 0, 100, 80, 14)
-	testing.expect_value(t, game.player.health, 86)
+	testing.expect_value(t, game.player.health, 90)
 	boss_attack_player(&game, 0, 100, 80, 14)
-	testing.expect_value(t, game.player.health, 86)
+	testing.expect_value(t, game.player.health, 90)
 
 	game.level_run.enemies[0].type_id = .MECHA_GOLEM
 	game.level_run.enemies[0].health = catalog[int(Creature_Type.MECHA_GOLEM)].hits_to_kill/2
 	game.level_run.enemies[0].boss_invulnerable = 2
 	testing.expect_value(t, damage_enemy(&game, 0, 2, 0), false)
 	testing.expect_value(t, game.level_run.enemies[0].health, catalog[int(Creature_Type.MECHA_GOLEM)].hits_to_kill/2)
+}
+
+@(test)
+test_cthulhu_wave_has_the_reduced_hit_radius :: proc(t: ^testing.T) {
+	catalog := load_creature_catalog()
+	defer delete_creature_catalog(&catalog)
+	game := Game_State{
+		creature_catalog = catalog,
+		player = Player{health = 100, max_health = 100, position = {205, 100}},
+	}
+	game.level_run.enemies[0] = Enemy{
+		type_id = .CTHULHU,
+		position = {100, 100},
+		boss_action = .CTHULHU_WAVE,
+		boss_action_time = 0.47,
+		boss_target = {100, 100},
+		health = catalog[int(Creature_Type.CTHULHU)].hits_to_kill,
+		alive = true,
+	}
+
+	update_boss_ai(&game, 0, 0.02, true, catalog[int(Creature_Type.CTHULHU)], 105, 0)
+
+	testing.expect_value(t, game.player.health, 100)
+	testing.expect_value(t, game.level_run.enemies[0].boss_action_hit, true)
+}
+
+@(test)
+test_wizards_launch_distinct_ranged_fireballs :: proc(t: ^testing.T) {
+	catalog := load_creature_catalog()
+	defer delete_creature_catalog(&catalog)
+	boss_types := [2]Creature_Type{.EVIL_WIZARD, .EVIL_WIZARD_2}
+	for type_id in boss_types {
+		config := catalog[int(type_id)]
+		game := Game_State{
+			active_level = 1,
+			creature_catalog = catalog,
+			player = Player{position = {400, 491}, health = 100, max_health = 100},
+		}
+		game.level_run.enemies[0] = Enemy{
+			type_id = type_id,
+			position = {100, 491},
+			health = config.hits_to_kill,
+			alive = true,
+		}
+		update_boss_ai(&game, 0, 1.0/60, true, config, 300, 0)
+		testing.expect_value(t, game.level_run.enemies[0].boss_action, Boss_Action.WIZARD_FIREBALL)
+		update_boss_ai(&game, 0, 0.35, true, config, 300, 0)
+		testing.expect_value(t, game.level_run.projectile_count, 1)
+		testing.expect_value(t, game.level_run.projectiles[0].type_id, type_id)
+		testing.expect(t, game.level_run.projectiles[0].damage > 0)
+	}
+}
+
+@(test)
+test_player_attacks_can_destroy_executioner_familiars :: proc(t: ^testing.T) {
+	catalog := load_creature_catalog()
+	defer delete_creature_catalog(&catalog)
+	game := Game_State{
+		creature_catalog = catalog,
+		player = Player{
+			position = {100, 100},
+			config = Player_Config{attack_range = 80},
+			is_attacking = true,
+			attack_kind = .GROUND,
+			attack_facing_left = false,
+			attack_time = 0.2,
+			attack_serial = 1,
+		},
+	}
+	game.level_run.enemy_count = 1
+	game.level_run.enemies[0] = Enemy{type_id = .UNDEAD_EXECUTIONER, position = {900, 100}, alive = true}
+	game.level_run.projectile_count = 1
+	game.level_run.projectiles[0] = Enemy_Projectile{
+		type_id = .BAT,
+		position = {140, 100},
+		source_enemy = 0,
+		active = true,
+		homing = true,
+	}
+
+	update_player_attack(&game)
+
+	testing.expect_value(t, game.level_run.projectiles[0].active, false)
+	testing.expect_value(t, game.level_run.projectile_count, 0)
 }
 
 @(test)
@@ -609,6 +724,7 @@ test_first_book_boss_room_has_two_separate_wizards :: proc(t: ^testing.T) {
 	defer delete(game.world.books)
 	defer delete_enemy_rosters(&game.enemy_rosters)
 	game.active_level = 0
+	game.progression.books[0].fable_written = false
 	game.assets.level_item_config = load_level_item_config()
 	game.player.radius = config.radius
 	game.player.position = {5800, level_ground_y_for_level(0)-config.radius}
@@ -1164,9 +1280,12 @@ test_halls_have_three_floors_and_open_books :: proc(t: ^testing.T) {
             	leave_optional_room(&game)
 
             	game.progression.books[2].fable_written = true
+            	game.player.position = {5500, LOWER_PASSAGE_FLOOR_Y-13}
+            	testing.expect_value(t, is_near_optional_room_entrance(&game), false)
             	enter_optional_room(&game)
             	testing.expect_value(t, game.level_run.optional_room_cleared, true)
-            	testing.expect_value(t, game.level_run.enemy_count, 0)
+            	testing.expect_value(t, game.level_run.in_optional_room, false)
+            	testing.expect_value(t, game.level_run.enemy_count, 1)
             	game.player.position = {FABLE_SCROLL_X, level_ground_y_for_level(2)-48}
             	testing.expect_value(t, is_near_fable_scroll(&game), false)
             }

@@ -15,6 +15,7 @@ Boss_Action :: enum {
 	CAST,
 	SPELL,
 	ARM_THROW,
+	WIZARD_FIREBALL,
 	LASER_CHARGE,
 	LASER_FIRE,
 	PHASE_SHIFT,
@@ -225,8 +226,11 @@ update_enemies :: proc(game: ^Game_State, dt: f32) {
 			   enemy.boss_action == .LASER_FIRE ||
 			   enemy.boss_action == .PHASE_SHIFT ||
 			   enemy.boss_action == .TELEPORT ||
-			   enemy.boss_action == .SUMMON {
+			   enemy.boss_action == .SUMMON ||
+			   (enemy.boss_action == .WIZARD_FIREBALL && enemy.type_id == .EVIL_WIZARD_2) {
 				desired_animation = .SPECIAL
+			} else if enemy.boss_action == .WIZARD_FIREBALL {
+				desired_animation = .ATTACK
 			} else if enemy.boss_action == .MELEE || enemy.boss_action == .ARM_THROW {
 				desired_animation = .ATTACK
 			}
@@ -417,6 +421,9 @@ update_enemy_projectiles :: proc(game: ^Game_State, dt: f32) {
 		if projectile.homing {
 			hit_radius_x = 18
 			hit_radius_y = 18
+		} else if projectile.type_id == .EVIL_WIZARD || projectile.type_id == .EVIL_WIZARD_2 {
+			hit_radius_x = 20
+			hit_radius_y = 20
 		}
 		if abs_f32(projectile.position.x-game.player.position.x) < hit_radius_x+game.player.radius &&
 		   abs_f32(projectile.position.y-game.player.position.y) < hit_radius_y+game.player.radius {
@@ -431,13 +438,14 @@ render_enemies :: proc(game: ^Game_State) {
 	run := game.level_run
 	for i in 0..<run.enemy_count {
 		enemy := run.enemies[i]
-		if !enemy_should_render(enemy) {
+		config := game.creature_catalog[int(enemy.type_id)]
+		death_duration := enemy_death_fade_duration(config)
+		if !enemy_should_render(enemy, death_duration) {
 			continue
 		}
 		if !enemy.alive {
-			render_enemy_death_effect(enemy)
+			render_enemy_death_effect(enemy, death_duration)
 		}
-		config := game.creature_catalog[int(enemy.type_id)]
 		state := enemy.animation_state
 		if !enemy.alive {
 			state = .DEATH
@@ -453,6 +461,10 @@ render_enemies :: proc(game: ^Game_State) {
 		source_width := f32(clip.frame_width)
 		source_x := f32(frame_index)*source_width
 		source_y := f32(clip.frame_row*clip.frame_height)
+		if clip.vertical {
+			source_x = 0
+			source_y = f32((clip.frame_row+frame_index)*clip.frame_height)
+		}
 		if !enemy.facing_left {
 			source_x += source_width
 			source_width = -source_width
@@ -461,7 +473,7 @@ render_enemies :: proc(game: ^Game_State) {
 		if enemy.hurt_time > 0 && enemy.boss_invulnerable <= 0 {
 			tint = rl.Color{255, 88, 88, 255}
 		} else if !enemy.alive {
-			alpha := u8(clamp_f32(255 * (1 - enemy.death_time / ENEMY_DEATH_FADE_DURATION), 0, 255))
+			alpha := u8(clamp_f32(255 * (1 - enemy.death_time / death_duration), 0, 255))
 			tint = rl.Color{190, 190, 190, alpha}
 		}
 		rl.DrawTexturePro(
@@ -486,7 +498,7 @@ render_enemies :: proc(game: ^Game_State) {
 			)
 			rl.DrawCircleLines(i32(enemy.boss_target.x), i32(enemy.boss_target.y), 27, rl.Color{240, 158, 255, 220})
 		} else if enemy.alive && enemy.boss_action == .CTHULHU_WAVE {
-			radius := 18+enemy.boss_action_time*145
+			radius := 18+enemy.boss_action_time*110
 			rl.DrawCircleLines(i32(enemy.boss_target.x), i32(enemy.boss_target.y), radius, rl.Color{97, 236, 153, 235})
 			rl.DrawCircleLines(i32(enemy.boss_target.x), i32(enemy.boss_target.y), radius*0.72, rl.Color{161, 255, 198, 180})
 		} else if enemy.alive && enemy.boss_action == .LASER_CHARGE {
@@ -571,7 +583,21 @@ render_enemies :: proc(game: ^Game_State) {
 			continue
 		}
 		config := game.creature_catalog[int(projectile.type_id)]
-		if projectile.homing {
+		if projectile.type_id == .EVIL_WIZARD || projectile.type_id == .EVIL_WIZARD_2 {
+			dark := projectile.type_id == .EVIL_WIZARD_2
+			pulse := 1+math.sin(projectile.age*22)*0.12
+			outer := rl.Color{255, 91, 28, 125}
+			middle := rl.Color{255, 151, 44, 245}
+			core := rl.Color{255, 238, 151, 255}
+			if dark {
+				outer = rl.Color{103, 44, 193, 145}
+				middle = rl.Color{172, 87, 255, 245}
+				core = rl.Color{236, 203, 255, 255}
+			}
+			rl.DrawCircleV(projectile.position, 17*pulse, outer)
+			rl.DrawCircleV(projectile.position, 10*pulse, middle)
+			rl.DrawCircleV(projectile.position, 5*pulse, core)
+		} else if projectile.homing {
 			clip := creature_animation_clip(config, .MOVE)
 			texture := game.assets.creatures[int(projectile.type_id)].animations[int(Creature_Animation_State.MOVE)]
 			frame := int(projectile.age*clip.fps)%clip.frame_count
@@ -620,12 +646,17 @@ enemy_type_uses_flying_physics :: proc(config: Creature_Config) -> bool {
 	return config.behavior == "flying" || config.behavior == "flying_melee"
 }
 
-enemy_should_render :: proc(enemy: Enemy) -> bool {
-	return enemy.alive || enemy.death_time < ENEMY_DEATH_FADE_DURATION
+enemy_death_fade_duration :: proc(config: Creature_Config) -> f32 {
+	clip := creature_animation_clip(config, .DEATH)
+	return max_f32(ENEMY_DEATH_FADE_DURATION, f32(clip.frame_count)/clip.fps)
 }
 
-render_enemy_death_effect :: proc(enemy: Enemy) {
-	progress := clamp_f32(enemy.death_time/ENEMY_DEATH_FADE_DURATION, 0, 1)
+enemy_should_render :: proc(enemy: Enemy, death_duration: f32) -> bool {
+	return enemy.alive || enemy.death_time < death_duration
+}
+
+render_enemy_death_effect :: proc(enemy: Enemy, death_duration: f32) {
+	progress := clamp_f32(enemy.death_time/death_duration, 0, 1)
 	alpha := u8(190*(1-progress))
 	radius := 10+progress*28
 	rl.DrawCircleLines(i32(enemy.position.x), i32(enemy.position.y), radius, rl.Color{255, 218, 147, alpha})

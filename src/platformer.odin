@@ -244,6 +244,39 @@ update_player_attack :: proc(game: ^Game_State) {
 		}
 		damage_enemy(game, i, player.attack_serial, knockback_direction*player.config.hit_knockback)
 	}
+
+	for i in 0..<MAX_ENEMY_PROJECTILES {
+		projectile := &game.level_run.projectiles[i]
+		if !projectile.active || !projectile.homing ||
+		   projectile.source_enemy < 0 ||
+		   projectile.source_enemy >= game.level_run.enemy_count ||
+		   game.level_run.enemies[projectile.source_enemy].type_id != .UNDEAD_EXECUTIONER {
+			continue
+		}
+		delta_x := projectile.position.x-player.position.x
+		vertical_range := f32(85)
+		horizontal_range := player.config.attack_range+18
+		if player.attack_kind == .AIR {
+			vertical_range = 130
+		} else if player.attack_kind == .PLUNGE {
+			vertical_range = 200
+			horizontal_range = player.radius+18+24
+			if projectile.position.y <= player.position.y ||
+			   abs_f32(delta_x) > horizontal_range {
+				continue
+			}
+		} else if player.attack_kind == .CROUCH {
+			vertical_range = 45
+		}
+		if abs_f32(delta_x) > horizontal_range ||
+		   abs_f32(projectile.position.y-player.position.y) > 18+vertical_range ||
+		   (player.attack_kind != .PLUNGE && player.attack_facing_left && delta_x > 0) ||
+		   (player.attack_kind != .PLUNGE && !player.attack_facing_left && delta_x < 0) {
+			continue
+		}
+		projectile.active = false
+		game.level_run.projectile_count -= 1
+	}
 }
 
 damage_enemy :: proc(game: ^Game_State, enemy_index: int, attack_serial: int, knockback: f32) -> bool {

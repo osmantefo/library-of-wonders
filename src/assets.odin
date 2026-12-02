@@ -2,6 +2,7 @@ package main
 
 import "core:fmt"
 import "core:strings"
+import "core:c"
 import rl "vendor:raylib"
 
 MENU_TEXTURE_PATH :: "assets/texture/menu_screen.png"
@@ -117,6 +118,38 @@ Creature_Assets :: struct {
 	projectile: rl.Texture2D,
 	laser_charge: rl.Texture2D,
 	laser: rl.Texture2D,
+}
+
+load_creature_animation_texture :: proc(clip: Creature_Animation_Clip) -> rl.Texture2D {
+	path := strings.clone_to_cstring(clip.sprite_path, context.temp_allocator)
+	if clip.vertical {
+		frame_count: c.int
+		image := rl.LoadImageAnim(path, &frame_count)
+		if !rl.IsImageValid(image) {
+			fmt.panicf("Could not decode creature animation: %s", clip.sprite_path)
+		}
+		defer rl.UnloadImage(image)
+		if frame_count != c.int(clip.frame_count) ||
+		   image.width < c.int(clip.frame_width) ||
+		   image.height < c.int(clip.frame_height) {
+			fmt.panicf("Creature GIF dimensions or frame count do not match its animation clip: %s", clip.sprite_path)
+		}
+		image.height *= frame_count
+		if image.height < c.int(clip.frame_height*(clip.frame_row+clip.frame_count)) {
+			fmt.panicf("Creature GIF frame strip is shorter than its animation clip: %s", clip.sprite_path)
+		}
+		texture := rl.LoadTextureFromImage(image)
+		if !rl.IsTextureValid(texture) {
+			fmt.panicf("Could not upload creature animation: %s", clip.sprite_path)
+		}
+		return texture
+	}
+
+	texture := rl.LoadTexture(path)
+	if !rl.IsTextureValid(texture) {
+		fmt.panicf("Could not load creature animation: %s", clip.sprite_path)
+	}
+	return texture
 }
 
 load_game_assets :: proc(config: Player_Config, creature_catalog: [CREATURE_COUNT]Creature_Config) -> Game_Assets {
@@ -284,15 +317,18 @@ load_game_assets :: proc(config: Player_Config, creature_catalog: [CREATURE_COUN
 				}
 			}
 			if !reused {
-				sprite_path := strings.clone_to_cstring(clip.sprite_path, context.temp_allocator)
-				texture = rl.LoadTexture(sprite_path)
-				if !rl.IsTextureValid(texture) {
-					fmt.panicf("Could not load creature animation: %s", clip.sprite_path)
-				}
+				texture = load_creature_animation_texture(clip)
 				assets.creatures[i].animation_owned[state_index] = true
 			}
-			if texture.width < i32(clip.frame_width*clip.frame_count) ||
-			   texture.height < i32(clip.frame_height*(clip.frame_row+1)) {
+			dimensions_invalid := false
+			if clip.vertical {
+				dimensions_invalid = texture.width < i32(clip.frame_width) ||
+				                     texture.height < i32(clip.frame_height*(clip.frame_row+clip.frame_count))
+			} else {
+				dimensions_invalid = texture.width < i32(clip.frame_width*clip.frame_count) ||
+				                     texture.height < i32(clip.frame_height*(clip.frame_row+1))
+			}
+			if dimensions_invalid {
 				fmt.panicf("Creature animation dimensions do not match %s (%v)", config_paths[i], state)
 			}
 			assets.creatures[i].animations[state_index] = texture

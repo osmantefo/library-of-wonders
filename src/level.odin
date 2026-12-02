@@ -176,6 +176,9 @@ is_near_optional_room_entrance :: proc(game: ^Game_State) -> bool {
 	if game.active_level < 0 || game.active_level >= len(OPTIONAL_ROOM_ENTRANCES) {
 		return false
 	}
+	if game.progression.books[game.active_level].fable_written {
+		return false
+	}
 	entrances := OPTIONAL_ROOM_ENTRANCES
 	entrance_x := entrances[game.active_level]
 	scroll_radius := game.assets.level_item_config.scroll_interaction_radius
@@ -250,6 +253,7 @@ enter_optional_room :: proc(game: ^Game_State) {
 				aggressive = true,
 				grounded = true,
 				last_attack_serial = -1,
+				boss_special_cooldown = type_id == .MECHA_GOLEM ? 5.2 : 0,
 			}
 			game.level_run.enemy_count += 1
 		}
@@ -441,13 +445,13 @@ render_optional_room_frame :: proc(game: ^Game_State, ground_y: f32) {
 		rl.DrawRectangle(i32(x), 115, 18, i32(ground_y-115), color)
 		rl.DrawRectangle(i32(x-12), 108, 42, 8, accent)
 	}
-	if game.level_run.optional_room_cleared {
-		render_optional_room_door(72, ground_y, accent)
-	}
 }
 
 render_optional_room_entrance :: proc(game: ^Game_State) {
 	if game.active_level < 0 || game.active_level >= len(OPTIONAL_ROOM_ENTRANCES) {
+		return
+	}
+	if game.progression.books[game.active_level].fable_written {
 		return
 	}
 	entrances := OPTIONAL_ROOM_ENTRANCES
@@ -458,6 +462,9 @@ render_optional_room_entrance :: proc(game: ^Game_State) {
 }
 
 render_lower_room_secret_doors :: proc(game: ^Game_State) {
+	if game.progression.books[game.active_level].fable_written {
+		return
+	}
 	for room_index in 0..<lower_room_count(game.active_level) {
 		room := lower_room_at(game.active_level, room_index)
 		if room.secret_door_x <= 0 {
@@ -537,12 +544,6 @@ render_fable_written_banner :: proc(game: ^Game_State) {
 	x := i32((f32(WINDOW_WIDTH)-width)/2)
 	ui_text(game.assets.title_font, text, x+3, 295, 56, rl.Color{40, 23, 12, 255})
 	ui_text(game.assets.title_font, text, x, 292, 56, rl.Color{255, 226, 151, 255})
-}
-
-render_optional_room_door :: proc(x, ground_y: f32, accent: rl.Color) {
-	rl.DrawRectangle(i32(x-30), i32(ground_y-110), 60, 110, rl.Color{17, 15, 24, 230})
-	rl.DrawRectangleLinesEx({x-30, ground_y-110, 60, 110}, 4, accent)
-	rl.DrawRectangle(i32(x-20), i32(ground_y-100), 40, 100, rl.Color{48, 35, 44, 230})
 }
 
 render_optional_room_boss_hud :: proc(game: ^Game_State) {

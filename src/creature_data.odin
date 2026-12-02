@@ -88,6 +88,7 @@ Creature_Config :: struct {
 	frame_height:           int,
 	frame_count:            int,
 	frame_row:              int,
+	frame_vertical:          bool,
 	render_width:           f32,
 	render_height:          f32,
 	animation_fps:          f32,
@@ -200,6 +201,7 @@ creature_animation_clip :: proc(config: Creature_Config, state: Creature_Animati
 		frame_height = config.frame_height,
 		frame_count = config.frame_count,
 		frame_row = config.frame_row,
+		vertical = config.frame_vertical,
 		fps = config.animation_fps,
 	}
 	switch state {
