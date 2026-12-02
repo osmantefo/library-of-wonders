@@ -4,7 +4,7 @@ import rl "vendor:raylib"
 
 HALL_COUNT :: 3
 ROOM_COUNT :: HALL_COUNT + 1
-FLOOR_COUNT :: 3
+FLOOR_COUNT :: 2
 BOOKS_PER_HALL :: 2
 
 HALL_NAMES :: [HALL_COUNT]string{
@@ -25,9 +25,9 @@ Room :: struct {
     is_lobby:   bool,
     left_room:  int,
     right_room: int,
-    floor_y:    [3]f32,
+    floor_y:    [FLOOR_COUNT]f32,
     floor_count: int,
-    stairs:     [2]Staircase,
+    stairs:     [FLOOR_COUNT-1]Staircase,
     book_ids:   [2]int,
     book_count: int,
 }
@@ -68,7 +68,7 @@ create_world :: proc() -> World {
         is_lobby = true,
         left_room = 1,
         right_room = HALL_COUNT,
-        floor_y = {570, 0, 0},
+        floor_y = {630, 0},
         floor_count = 1,
     }
 
@@ -88,12 +88,9 @@ create_world :: proc() -> World {
             color = hall_colors[hall],
             left_room = left_room,
             right_room = right_room,
-            floor_y = {570, 405, 240},
+            floor_y = {630, 320},
             floor_count = FLOOR_COUNT,
-            stairs = {
-                {lower_x = 350, upper_x = 485},
-                {lower_x = 930, upper_x = 795},
-            },
+            stairs = {{lower_x = 960, upper_x = 815}},
             book_count = BOOKS_PER_HALL,
         }
 
@@ -108,7 +105,7 @@ create_world :: proc() -> World {
             floor_index = 0,
             title = hall_book_titles[hall][0],
             subtitle = hall_book_descriptions[hall][0],
-            position = {600, room.floor_y[0] - 30},
+            position = {735, room.floor_y[0] - 48},
             level_id = first_book_id,
             unlocked = true,
         }
@@ -118,7 +115,7 @@ create_world :: proc() -> World {
             floor_index = 1,
             title = hall_book_titles[hall][1],
             subtitle = hall_book_descriptions[hall][1],
-            position = {675, room.floor_y[1] - 30},
+            position = {690, room.floor_y[1] - 48},
             level_id = first_book_id + 1,
             unlocked = true,
         }

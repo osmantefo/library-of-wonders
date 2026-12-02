@@ -71,6 +71,7 @@ UI_ANIMATION_FRAME_HEIGHTS :: [UI_ANIMATION_COUNT]int{16, 16, 16, 16, 32, 32}
 UI_ANIMATION_FRAME_COUNTS :: [UI_ANIMATION_COUNT]int{50, 26, 20, 13, 9, 5}
 RUINS_ASSET_ROOT :: "assets/texture/ruins/"
 CAVE_ASSET_ROOT :: "assets/texture/PixelFantasy_Caves_1.0/"
+LOBBY_BACKGROUND_PATH :: "assets/texture/lobby/Haunted Library/Haunted Library/1920X1080/Haunted Library.png"
 CAVE_BACKGROUND_COUNT :: 5
 CAVE_BACKGROUND_PATHS :: [CAVE_BACKGROUND_COUNT]string{
 	CAVE_ASSET_ROOT + "background1.png",
@@ -105,6 +106,7 @@ Game_Assets :: struct {
 	corridor_near:   rl.Texture2D,
 	corridor_foreground: rl.Texture2D,
 	corridor_torch:  rl.Texture2D,
+	lobby_background: rl.Texture2D,
 	creatures:       [CREATURE_COUNT]Creature_Assets,
 	ui_font:         rl.Font,
 	title_font:      rl.Font,
@@ -167,6 +169,7 @@ load_game_assets :: proc(config: Player_Config, creature_catalog: [CREATURE_COUN
 		corridor_near = rl.LoadTexture(cstring(CORRIDOR_ASSET_ROOT + "near.png")),
 		corridor_foreground = rl.LoadTexture(cstring(CORRIDOR_ASSET_ROOT + "foreground.png")),
 		corridor_torch = rl.LoadTexture(cstring("assets/texture/Cold Corridors Files/Cold Corridors Files/Assets/Torch/torch-sheet.png")),
+		lobby_background = rl.LoadTexture(cstring(LOBBY_BACKGROUND_PATH)),
 		librarian_idle = rl.LoadTexture(cstring(LIBRARIAN_IDLE_PATH)),
 		librarian_run = rl.LoadTexture(cstring(LIBRARIAN_RUN_PATH)),
 		obelisk = rl.LoadTexture(cstring(OBELISK_TEXTURE_PATH)),
@@ -207,6 +210,11 @@ load_game_assets :: proc(config: Player_Config, creature_catalog: [CREATURE_COUN
 
 	if !rl.IsTextureValid(assets.menu_background) {
 		panic("Could not load menu background: " + MENU_TEXTURE_PATH)
+	}
+	if !rl.IsTextureValid(assets.lobby_background) ||
+	   assets.lobby_background.width < 1920 ||
+	   assets.lobby_background.height < 1080 {
+		panic("Could not load the Haunted Library background: " + LOBBY_BACKGROUND_PATH)
 	}
 	if !rl.IsFontValid(assets.ui_font) {
 		panic("Could not load UI font: " + UI_FONT_PATH)
@@ -396,6 +404,7 @@ load_game_assets :: proc(config: Player_Config, creature_catalog: [CREATURE_COUN
 	rl.SetTextureFilter(assets.cave_props1, .POINT)
 	rl.SetTextureFilter(assets.cave_props2, .POINT)
 	rl.SetTextureFilter(assets.desert_ruins, .POINT)
+	rl.SetTextureFilter(assets.lobby_background, .POINT)
 	for texture in assets.ui_animations {
 		rl.SetTextureFilter(texture, .POINT)
 	}
@@ -456,6 +465,7 @@ unload_game_assets :: proc(assets: Game_Assets) {
 	rl.UnloadTexture(assets.corridor_near)
 	rl.UnloadTexture(assets.corridor_foreground)
 	rl.UnloadTexture(assets.corridor_torch)
+	rl.UnloadTexture(assets.lobby_background)
 	for creature in assets.creatures {
 		for state_index in 0..<CREATURE_ANIMATION_STATE_COUNT {
 			texture := creature.animations[state_index]

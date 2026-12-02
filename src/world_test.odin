@@ -1020,7 +1020,7 @@ test_library_room_loop :: proc(t: ^testing.T) {
 }
 
 @(test)
-test_halls_have_three_floors_and_open_books :: proc(t: ^testing.T) {
+test_halls_have_two_floors_and_open_books :: proc(t: ^testing.T) {
     world := create_world()
     defer delete(world.rooms)
     defer delete(world.books)
@@ -1029,7 +1029,8 @@ test_halls_have_three_floors_and_open_books :: proc(t: ^testing.T) {
         room := world.rooms[hall + 1]
         testing.expect_value(t, room.floor_count, FLOOR_COUNT)
         testing.expect_value(t, room.book_count, BOOKS_PER_HALL)
-        testing.expect(t, room.floor_y[0] > room.floor_y[1] && room.floor_y[1] > room.floor_y[2])
+        testing.expect(t, room.floor_y[0] > room.floor_y[1])
+        testing.expect_value(t, len(room.stairs), 1)
 
         for book_index in 0..<room.book_count {
             book := world.books[room.book_ids[book_index]]
@@ -1041,6 +1042,7 @@ test_halls_have_three_floors_and_open_books :: proc(t: ^testing.T) {
             } else {
                 testing.expect_value(t, book.floor_index, 1)
             }
+            testing.expect_value(t, book.position.y, room.floor_y[book.floor_index]-48)
 
             @(test)
             test_six_books_map_to_the_ruins_and_cave_halls :: proc(t: ^testing.T) {
