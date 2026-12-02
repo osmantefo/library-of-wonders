@@ -14,9 +14,11 @@ main :: proc() {
 
     player_config := load_player_config()
     creature_catalog := load_creature_catalog()
+    defer delete_creature_catalog(&creature_catalog)
     assets := load_game_assets(player_config, creature_catalog)
     defer unload_game_assets(assets)
     game := new_game(assets, player_config, creature_catalog)
+    defer delete_enemy_rosters(&game.enemy_rosters)
 
     for !rl.WindowShouldClose() && !game.should_quit {
         dt := rl.GetFrameTime()

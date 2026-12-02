@@ -72,6 +72,7 @@ test_gameplay_simulations_cover_all_books :: proc(t: ^testing.T) {
 @(test)
 test_enemies_disappear_after_death_in_every_book :: proc(t: ^testing.T) {
 	catalog := load_creature_catalog()
+	defer delete_creature_catalog(&catalog)
 	for level_id in 0..<len(LEVELS) {
 		for type_id in 0..<CREATURE_COUNT {
 			game := Game_State{
@@ -206,9 +207,11 @@ test_health_meter_frame_and_damage_tiers :: proc(t: ^testing.T) {
 test_selected_enemies_spawn_on_platforms :: proc(t: ^testing.T) {
 	config := load_player_config()
 	catalog := load_creature_catalog()
+	defer delete_creature_catalog(&catalog)
 	game := new_game({}, config, catalog)
 	defer delete(game.world.rooms)
 	defer delete(game.world.books)
+	defer delete_enemy_rosters(&game.enemy_rosters)
 	game.active_level = 0
 	initialize_level_run(&game)
 
@@ -219,6 +222,7 @@ test_selected_enemies_spawn_on_platforms :: proc(t: ^testing.T) {
 @(test)
 test_ground_enemies_stop_before_pits_and_lower_shafts :: proc(t: ^testing.T) {
 	catalog := load_creature_catalog()
+	defer delete_creature_catalog(&catalog)
 	game := Game_State{active_level = 0, creature_catalog = catalog}
 	enemy := Enemy{position = {3190, level_ground_y_for_level(0)}, support_y = level_ground_y_for_level(0)}
 	config := catalog[int(Creature_Type.SKELETON)]
@@ -247,9 +251,11 @@ test_relic_details_are_hidden_until_book_clear :: proc(t: ^testing.T) {
 test_new_game_resets_saved_progression_state :: proc(t: ^testing.T) {
 	config := load_player_config()
 	catalog := load_creature_catalog()
+	defer delete_creature_catalog(&catalog)
 	game := new_game({}, config, catalog)
 	defer delete(game.world.rooms)
 	defer delete(game.world.books)
+	defer delete_enemy_rosters(&game.enemy_rosters)
 
 	game.progression.books[0] = Book_Progress{cleared = true, relics_found = 1, fable_written = true}
 	game.progression.books[4] = Book_Progress{cleared = true}
@@ -292,9 +298,11 @@ test_progression_json_round_trip :: proc(t: ^testing.T) {
 test_clearing_level_without_relic_keeps_optional_relic_unfound :: proc(t: ^testing.T) {
 	config := load_player_config()
 	catalog := load_creature_catalog()
+	defer delete_creature_catalog(&catalog)
 	game := new_game({}, config, catalog)
 	defer delete(game.world.rooms)
 	defer delete(game.world.books)
+	defer delete_enemy_rosters(&game.enemy_rosters)
 	game.progression = {}
 	game.active_level = 0
 
@@ -309,9 +317,11 @@ test_clearing_level_without_relic_keeps_optional_relic_unfound :: proc(t: ^testi
 test_clearing_level_after_relic_pickup_records_it :: proc(t: ^testing.T) {
 	config := load_player_config()
 	catalog := load_creature_catalog()
+	defer delete_creature_catalog(&catalog)
 	game := new_game({}, config, catalog)
 	defer delete(game.world.rooms)
 	defer delete(game.world.books)
+	defer delete_enemy_rosters(&game.enemy_rosters)
 	game.active_level = 0
 	game.level_run.relic_collected = true
 
@@ -324,38 +334,117 @@ test_clearing_level_after_relic_pickup_records_it :: proc(t: ^testing.T) {
 @(test)
 test_creature_catalog_has_requested_hit_counts :: proc(t: ^testing.T) {
 	catalog := load_creature_catalog()
+	defer delete_creature_catalog(&catalog)
 
 	testing.expect_value(t, len(catalog), CREATURE_COUNT)
 	testing.expect_value(t, catalog[int(Creature_Type.FLYING_EYE)].hits_to_kill, 1)
 	testing.expect_value(t, catalog[int(Creature_Type.MUSHROOM)].hits_to_kill, 1)
 	testing.expect_value(t, catalog[int(Creature_Type.GOBLIN)].hits_to_kill, 2)
 	testing.expect_value(t, catalog[int(Creature_Type.SKELETON)].hits_to_kill, 3)
+	testing.expect_value(t, catalog[int(Creature_Type.HOBGOBLIN)].hits_to_kill, 3)
+	testing.expect_value(t, catalog[int(Creature_Type.BLUE_GOLEM)].hits_to_kill, 3)
+	testing.expect_value(t, catalog[int(Creature_Type.ORANGE_GOLEM)].hits_to_kill, 3)
+	testing.expect_value(t, catalog[int(Creature_Type.SKULLWOLF)].hits_to_kill, 1)
 }
 
 @(test)
-test_first_level_spawns_two_of_each_creature :: proc(t: ^testing.T) {
+test_enemy_rosters_cover_every_book_and_boss :: proc(t: ^testing.T) {
+	catalog := load_creature_catalog()
+	defer delete_creature_catalog(&catalog)
+	rosters := load_enemy_rosters(catalog)
+	defer delete_enemy_rosters(&rosters)
+	for level_id in 0..<BOOK_COUNT {
+		testing.expect(t, len(rosters.levels[level_id].enemies) >= 6)
+		testing.expect(t, len(rosters.levels[level_id].bosses) > 0)
+		for spawn in rosters.levels[level_id].bosses {
+			type_id, found := creature_type_by_name(spawn.creature, catalog)
+			testing.expect_value(t, found, true)
+			if found {
+				testing.expect_value(t, catalog[int(type_id)].is_boss, true)
+			}
+		}
+	}
+	testing.expect_value(t, rosters.levels[0].bosses[0].creature, "Evil Wizard")
+	testing.expect_value(t, rosters.levels[0].bosses[1].creature, "Evil Wizard 2")
+	testing.expect_value(t, rosters.levels[1].bosses[0].creature, "Frost Guardian")
+	testing.expect_value(t, rosters.levels[2].bosses[0].creature, "Mecha-stone Golem")
+	testing.expect_value(t, rosters.levels[3].bosses[0].creature, "Bringer of Death")
+	testing.expect_value(t, rosters.levels[4].bosses[0].creature, "Cthulhu")
+	testing.expect_value(t, rosters.levels[5].bosses[0].creature, "Undead Executioner")
+}
+
+@(test)
+test_first_level_spawns_its_data_driven_enemy_mix :: proc(t: ^testing.T) {
 	config := load_player_config()
 	catalog := load_creature_catalog()
+	defer delete_creature_catalog(&catalog)
 	game := new_game({}, config, catalog)
 	defer delete(game.world.rooms)
 	defer delete(game.world.books)
+	defer delete_enemy_rosters(&game.enemy_rosters)
 	game.active_level = 0
 	initialize_level_run(&game)
 
 	testing.expect_value(t, game.level_run.enemy_count, MAX_LEVEL_ENEMIES)
 	counts := [CREATURE_COUNT]int{}
-	for enemy in game.level_run.enemies {
+	for i in 0..<game.level_run.enemy_count {
+		enemy := game.level_run.enemies[i]
 		counts[int(enemy.type_id)] += 1
 		testing.expect_value(t, enemy.alive, true)
 	}
-	for count in counts {
-		testing.expect_value(t, count, 2)
+	for type_id in 0..<4 {
+		testing.expect_value(t, counts[type_id], 2)
 	}
+}
+
+@(test)
+test_enemy_rosters_work_after_temporary_allocator_reset :: proc(t: ^testing.T) {
+	player_config := load_player_config()
+	catalog := load_creature_catalog()
+	defer delete_creature_catalog(&catalog)
+	game := new_game({}, player_config, catalog)
+	defer delete(game.world.rooms)
+	defer delete(game.world.books)
+	defer delete_enemy_rosters(&game.enemy_rosters)
+
+	free_all(context.temp_allocator)
+	game.active_level = 1
+	initialize_level_run(&game)
+
+	testing.expect_value(t, game.level_run.enemy_count, len(game.enemy_rosters.levels[1].enemies))
+	testing.expect_value(t, game.level_run.enemies[0].type_id, Creature_Type.HOBGOBLIN)
+}
+
+@(test)
+test_first_book_boss_room_has_two_separate_wizards :: proc(t: ^testing.T) {
+	config := load_player_config()
+	catalog := load_creature_catalog()
+	defer delete_creature_catalog(&catalog)
+	game := new_game({}, config, catalog)
+	defer delete(game.world.rooms)
+	defer delete(game.world.books)
+	defer delete_enemy_rosters(&game.enemy_rosters)
+	game.active_level = 0
+	game.assets.level_item_config = load_level_item_config()
+	game.player.radius = config.radius
+	game.player.position = {5800, level_ground_y_for_level(0)-config.radius}
+	game.player.grounded = true
+	game.creature_catalog = catalog
+
+	enter_optional_room(&game)
+
+	testing.expect_value(t, game.level_run.enemy_count, 2)
+	testing.expect_value(t, game.player.position.x, OPTIONAL_ROOM_WIDTH/2)
+	testing.expect_value(t, game.level_run.enemies[0].type_id, Creature_Type.EVIL_WIZARD)
+	testing.expect_value(t, game.level_run.enemies[1].type_id, Creature_Type.EVIL_WIZARD_2)
+	testing.expect(t, game.level_run.enemies[0].position.x < game.player.position.x)
+	testing.expect(t, game.level_run.enemies[1].position.x > game.player.position.x)
 }
 
 @(test)
 test_creatures_take_the_configured_number_of_distinct_hits :: proc(t: ^testing.T) {
 	catalog := load_creature_catalog()
+	defer delete_creature_catalog(&catalog)
 	for i in 0..<CREATURE_COUNT {
 		config := catalog[i]
 		enemy := Enemy{
@@ -382,9 +471,11 @@ test_creatures_take_the_configured_number_of_distinct_hits :: proc(t: ^testing.T
 test_level_exit_records_completion_and_returns_to_lobby :: proc(t: ^testing.T) {
 	config := load_player_config()
 	catalog := load_creature_catalog()
+	defer delete_creature_catalog(&catalog)
 	game := new_game({}, config, catalog)
 	defer delete(game.world.rooms)
 	defer delete(game.world.books)
+	defer delete_enemy_rosters(&game.enemy_rosters)
 	game.active_level = 0
 	game.screen = .LEVEL
 	game.lobby_return_position = {345, 555}
@@ -442,9 +533,11 @@ test_level_item_config_fits_sprite_sheets :: proc(t: ^testing.T) {
 test_killing_last_enemy_to_hit_player_siphons_health :: proc(t: ^testing.T) {
 	config := load_player_config()
 	catalog := load_creature_catalog()
+	defer delete_creature_catalog(&catalog)
 	game := new_game({}, config, catalog)
 	defer delete(game.world.rooms)
 	defer delete(game.world.books)
+	defer delete_enemy_rosters(&game.enemy_rosters)
 	game.active_level = 0
 	game.player.health = 60
 	game.player.last_hit_enemy = 2
@@ -461,9 +554,11 @@ test_killing_last_enemy_to_hit_player_siphons_health :: proc(t: ^testing.T) {
 test_killing_other_enemy_does_not_siphon_recent_damage :: proc(t: ^testing.T) {
 	config := load_player_config()
 	catalog := load_creature_catalog()
+	defer delete_creature_catalog(&catalog)
 	game := new_game({}, config, catalog)
 	defer delete(game.world.rooms)
 	defer delete(game.world.books)
+	defer delete_enemy_rosters(&game.enemy_rosters)
 	game.active_level = 0
 	game.player.health = 60
 	game.player.last_hit_enemy = 1
@@ -480,9 +575,11 @@ test_killing_other_enemy_does_not_siphon_recent_damage :: proc(t: ^testing.T) {
 test_first_book_death_respawns_at_checkpoint_and_tracks_damage :: proc(t: ^testing.T) {
 	config := load_player_config()
 	catalog := load_creature_catalog()
+	defer delete_creature_catalog(&catalog)
 	game := new_game({}, config, catalog)
 	defer delete(game.world.rooms)
 	defer delete(game.world.books)
+	defer delete_enemy_rosters(&game.enemy_rosters)
 	game.active_level = 0
 	game.screen = Screen.LEVEL
 	game.player.radius = config.radius
@@ -509,9 +606,11 @@ test_first_book_death_respawns_at_checkpoint_and_tracks_damage :: proc(t: ^testi
 test_enemies_outside_camera_do_not_advance_their_ai :: proc(t: ^testing.T) {
 	config := load_player_config()
 	catalog := load_creature_catalog()
+	defer delete_creature_catalog(&catalog)
 	game := new_game({}, config, catalog)
 	defer delete(game.world.rooms)
 	defer delete(game.world.books)
+	defer delete_enemy_rosters(&game.enemy_rosters)
 	game.active_level = 0
 	game.camera.target = {640, WINDOW_HEIGHT/2}
 	initialize_level_run(&game)
@@ -529,9 +628,11 @@ test_enemies_outside_camera_do_not_advance_their_ai :: proc(t: ^testing.T) {
 test_goblin_and_skeleton_patrol_while_mushroom_is_stationary :: proc(t: ^testing.T) {
 	config := load_player_config()
 	catalog := load_creature_catalog()
+	defer delete_creature_catalog(&catalog)
 	game := new_game({}, config, catalog)
 	defer delete(game.world.rooms)
 	defer delete(game.world.books)
+	defer delete_enemy_rosters(&game.enemy_rosters)
 	game.active_level = 0
 	initialize_level_run(&game)
 	game.level_run.enemies[1].patrol_pause = 0
@@ -553,9 +654,11 @@ test_goblin_and_skeleton_patrol_while_mushroom_is_stationary :: proc(t: ^testing
 test_unseen_aggressive_enemy_waits_until_visible_to_pursue :: proc(t: ^testing.T) {
 	config := load_player_config()
 	catalog := load_creature_catalog()
+	defer delete_creature_catalog(&catalog)
 	game := new_game({}, config, catalog)
 	defer delete(game.world.rooms)
 	defer delete(game.world.books)
+	defer delete_enemy_rosters(&game.enemy_rosters)
 	game.active_level = 0
 	game.camera.target = {640, WINDOW_HEIGHT/2}
 	initialize_level_run(&game)
@@ -573,9 +676,11 @@ test_unseen_aggressive_enemy_waits_until_visible_to_pursue :: proc(t: ^testing.T
 test_mushroom_does_not_move_when_hit :: proc(t: ^testing.T) {
 	config := load_player_config()
 	catalog := load_creature_catalog()
+	defer delete_creature_catalog(&catalog)
 	game := new_game({}, config, catalog)
 	defer delete(game.world.rooms)
 	defer delete(game.world.books)
+	defer delete_enemy_rosters(&game.enemy_rosters)
 	game.active_level = 0
 	initialize_level_run(&game)
 	mushroom := &game.level_run.enemies[2]
@@ -762,18 +867,24 @@ test_halls_have_three_floors_and_open_books :: proc(t: ^testing.T) {
             @(test)
             test_cave_books_start_on_opening_ledges :: proc(t: ^testing.T) {
             	for level_id in 4..<6 {
+                        		catalog := load_creature_catalog()
             		game := Game_State{
             			player = Player{radius = 13, max_health = 100},
+                        			creature_catalog = catalog,
             		}
+                        		game.enemy_rosters = load_enemy_rosters(game.creature_catalog)
             		start_level_run(&game, level_id)
             		testing.expect_value(t, game.player.position.x, 780.0)
             		testing.expect_value(t, game.player.position.y, 487.0)
             		testing.expect_value(t, game.player.grounded, true)
+            		delete_enemy_rosters(&game.enemy_rosters)
+            		delete_creature_catalog(&catalog)
             	}
             }
 
             @(test)
             test_optional_guardian_room_round_trip :: proc(t: ^testing.T) {
+            	catalog := load_creature_catalog()
             	game := Game_State{
             		active_level = 2,
             		assets = Game_Assets{level_item_config = Level_Item_Config{scroll_interaction_radius = 80}},
@@ -785,8 +896,11 @@ test_halls_have_three_floors_and_open_books :: proc(t: ^testing.T) {
             			last_hit_enemy = -1,
             			grounded = true,
             		},
-            		creature_catalog = load_creature_catalog(),
+            		creature_catalog = catalog,
             	}
+            	defer delete_creature_catalog(&catalog)
+            	game.enemy_rosters = load_enemy_rosters(game.creature_catalog)
+            	defer delete_enemy_rosters(&game.enemy_rosters)
             	game.level_run.enemy_count = 1
             	game.level_run.enemies[0] = Enemy{
             		type_id = .GOBLIN,
@@ -801,13 +915,15 @@ test_halls_have_three_floors_and_open_books :: proc(t: ^testing.T) {
             	testing.expect_value(t, game.level_run.in_optional_room, true)
             	testing.expect_value(t, game.level_run.enemy_count, 1)
             	testing.expect_value(t, game.level_run.suspended_enemy_count, 1)
-            	testing.expect_value(t, game.level_run.enemies[0].health, OPTIONAL_ROOM_BOSS_HEALTH)
+            	testing.expect_value(t, game.level_run.enemies[0].type_id, Creature_Type.MECHA_GOLEM)
+            	boss_health := game.creature_catalog[int(Creature_Type.MECHA_GOLEM)].hits_to_kill
+            	testing.expect_value(t, game.level_run.enemies[0].health, boss_health)
             	testing.expect_value(t, play_area_width(&game), OPTIONAL_ROOM_WIDTH)
 
             	leave_optional_room(&game)
             	testing.expect_value(t, game.level_run.in_optional_room, true)
 
-            	for hit in 0..<OPTIONAL_ROOM_BOSS_HEALTH {
+            	for hit in 0..<boss_health {
             		testing.expect_value(t, damage_enemy(&game, 0, hit, 0), true)
             	}
             	complete_optional_room_if_defeated(&game)
