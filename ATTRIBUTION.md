@@ -15,6 +15,8 @@
 11/28/2026, antigravity,    gemini 3.1, {Fixed books 2-6, added lower layers in the level maps, fixed hidden boss doors, fixed border collisions in layers, adjusted player stats data}
 11/29/2026, antigravity,    gemini 3.1, {Level maps render properply now. Fixed pillars layer being infront of the player. Added teleporters for level end, scrolls for hidden bosses 'Fables', and proper assets loading for both}
 11/30/2026, antigravity,    gemini 3.1, {Fixed platforming physics and camera movement and responses. Made it so enemies actually disappear after dying, and fixed assets loading for items and checkpoints.}
+12/1/2026, antigravity,    gemini 3.1, {Added new enemy types, loading assets, fixing animations and rendering, balancing and respecing bosses and some enemies, camera and collision adjustments, new assets added.}
+
 
 Assets disclosure:
 https://ansimuz.itch.io/gothicvania-cold-corridors
