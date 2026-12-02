@@ -268,22 +268,27 @@ load_game_assets :: proc(config: Player_Config, creature_catalog: [CREATURE_COUN
 	config_paths := CREATURE_CONFIG_PATHS
 	for i in 0..<CREATURE_COUNT {
 		sprite_path := strings.clone_to_cstring(creature_catalog[i].sprite_path, context.temp_allocator)
-		projectile_path := strings.clone_to_cstring(creature_catalog[i].projectile_path, context.temp_allocator)
 		assets.creatures[i] = Creature_Assets{
 			animation = rl.LoadTexture(sprite_path),
-			projectile = rl.LoadTexture(projectile_path),
 		}
 		if !rl.IsTextureValid(assets.creatures[i].animation) {
 			fmt.panicf("Could not load creature animation: %s", creature_catalog[i].sprite_path)
 		}
-		if !rl.IsTextureValid(assets.creatures[i].projectile) {
-			fmt.panicf("Could not load creature projectile: %s", creature_catalog[i].projectile_path)
+		if creature_catalog[i].projectile_path != "" {
+			projectile_path := strings.clone_to_cstring(creature_catalog[i].projectile_path, context.temp_allocator)
+			assets.creatures[i].projectile = rl.LoadTexture(projectile_path)
+			if !rl.IsTextureValid(assets.creatures[i].projectile) {
+				fmt.panicf("Could not load creature projectile: %s", creature_catalog[i].projectile_path)
+			}
 		}
 		if assets.creatures[i].animation.width < i32(creature_catalog[i].frame_width * creature_catalog[i].frame_count) ||
-		   assets.creatures[i].animation.height < i32(creature_catalog[i].frame_height) ||
-		   assets.creatures[i].projectile.width < i32(creature_catalog[i].projectile_frame_width * creature_catalog[i].projectile_frame_count) ||
-		   assets.creatures[i].projectile.height < i32(creature_catalog[i].projectile_frame_height) {
+		   assets.creatures[i].animation.height < i32(creature_catalog[i].frame_height * (creature_catalog[i].frame_row+1)) {
 			fmt.panicf("Creature sprite dimensions do not match %s", config_paths[i])
+		}
+		if creature_catalog[i].projectile_path != "" &&
+		   (assets.creatures[i].projectile.width < i32(creature_catalog[i].projectile_frame_width * creature_catalog[i].projectile_frame_count) ||
+		    assets.creatures[i].projectile.height < i32(creature_catalog[i].projectile_frame_height)) {
+			fmt.panicf("Creature projectile dimensions do not match %s", config_paths[i])
 		}
 	}
 
@@ -312,8 +317,12 @@ load_game_assets :: proc(config: Player_Config, creature_catalog: [CREATURE_COUN
 		rl.SetTextureFilter(texture, .POINT)
 	}
 	for creature in assets.creatures {
-		rl.SetTextureFilter(creature.animation, .POINT)
-		rl.SetTextureFilter(creature.projectile, .POINT)
+		if rl.IsTextureValid(creature.animation) {
+			rl.SetTextureFilter(creature.animation, .POINT)
+		}
+		if rl.IsTextureValid(creature.projectile) {
+			rl.SetTextureFilter(creature.projectile, .POINT)
+		}
 	}
 	for texture in corridor_textures {
 		rl.SetTextureFilter(texture, .POINT)
@@ -357,8 +366,12 @@ unload_game_assets :: proc(assets: Game_Assets) {
 	rl.UnloadTexture(assets.corridor_foreground)
 	rl.UnloadTexture(assets.corridor_torch)
 	for creature in assets.creatures {
-		rl.UnloadTexture(creature.animation)
-		rl.UnloadTexture(creature.projectile)
+		if rl.IsTextureValid(creature.animation) {
+			rl.UnloadTexture(creature.animation)
+		}
+		if rl.IsTextureValid(creature.projectile) {
+			rl.UnloadTexture(creature.projectile)
+		}
 	}
 	rl.UnloadFont(assets.ui_font)
 	rl.UnloadFont(assets.title_font)

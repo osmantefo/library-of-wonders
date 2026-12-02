@@ -159,9 +159,13 @@ update_level_exit_transition :: proc(game: ^Game_State, dt: f32) {
 complete_optional_room_if_defeated :: proc(game: ^Game_State) {
 	if !game.level_run.in_optional_room ||
 	   game.level_run.optional_room_cleared ||
-	   game.level_run.enemy_count == 0 ||
-	   game.level_run.enemies[0].alive {
+	   game.level_run.enemy_count == 0 {
 		return
+	}
+	for i in 0..<game.level_run.enemy_count {
+		if game.level_run.enemies[i].alive {
+			return
+		}
 	}
 	game.level_run.optional_room_cleared = true
 	game.player.health = min_int(game.player.max_health, game.player.health+20)
@@ -211,7 +215,11 @@ enter_optional_room :: proc(game: ^Game_State) {
 		game.level_run.projectiles[i].active = false
 	}
 	ground_y := level_ground_y_for_level(game.active_level)
-	game.player.position = {150, ground_y-game.player.radius}
+	player_start_x := f32(150)
+	if game.active_level == 0 {
+		player_start_x = OPTIONAL_ROOM_WIDTH/2
+	}
+	game.player.position = {player_start_x, ground_y-game.player.radius}
 	game.player.velocity_y = 0
 	game.player.grounded = true
 	game.player.is_attacking = false
@@ -223,19 +231,27 @@ enter_optional_room :: proc(game: ^Game_State) {
 	game.camera.target.x = OPTIONAL_ROOM_WIDTH/2
 
 	if !game.level_run.optional_room_cleared {
-		config := game.creature_catalog[int(Creature_Type.SKELETON)]
-		game.level_run.enemy_count = 1
-		game.level_run.enemies[0] = Enemy{
-			type_id = .SKELETON,
-			position = {940, level_ground_y_for_level(game.active_level)-config.collision_height/2},
-			support_y = level_ground_y_for_level(game.active_level),
-			home_x = 940,
-			patrol_target = 720,
-			health = OPTIONAL_ROOM_BOSS_HEALTH,
-			alive = true,
-			aggressive = true,
-			grounded = true,
-			last_attack_serial = -1,
+		roster := game.enemy_rosters.levels[game.active_level]
+		for spawn, i in roster.bosses {
+			type_id, found := creature_type_by_name(spawn.creature, game.creature_catalog)
+			if !found {
+				panic("Boss roster refers to a creature missing from the catalog")
+			}
+			config := game.creature_catalog[int(type_id)]
+			ground_y := level_ground_y_for_level(game.active_level)
+			game.level_run.enemies[i] = Enemy{
+				type_id = type_id,
+				position = {spawn.x, ground_y-config.collision_height/2},
+				support_y = ground_y,
+				home_x = spawn.x,
+				patrol_target = spawn.x,
+				health = config.hits_to_kill,
+				alive = true,
+				aggressive = true,
+				grounded = true,
+				last_attack_serial = -1,
+			}
+			game.level_run.enemy_count += 1
 		}
 	}
 }
@@ -530,18 +546,38 @@ render_optional_room_door :: proc(x, ground_y: f32, accent: rl.Color) {
 }
 
 render_optional_room_boss_hud :: proc(game: ^Game_State) {
-	if game.level_run.enemy_count == 0 || !game.level_run.enemies[0].alive {
+	if game.level_run.enemy_count == 0 {
 		return
 	}
-	enemy := game.level_run.enemies[0]
-	health_ratio := clamp_f32(f32(enemy.health)/f32(OPTIONAL_ROOM_BOSS_HEALTH), 0, 1)
-	label := "RUINS WARDEN"
-	if LEVELS[game.active_level].theme == .CAVES {
-		label = "CAVE SENTINEL"
-	} else if LEVELS[game.active_level].theme == .DESERT_RUINS {
-		label = "SANDSTONE GUARDIAN"
+	current_health := 0
+	max_health := 0
+	boss_count := 0
+	label := ""
+	for i in 0..<game.level_run.enemy_count {
+		enemy := game.level_run.enemies[i]
+		config := game.creature_catalog[int(enemy.type_id)]
+		if !config.is_boss {
+			continue
+		}
+		boss_count += 1
+		max_health += config.hits_to_kill
+		if enemy.alive {
+			current_health += enemy.health
+			label = config.name
+		}
 	}
-	ui_text(game.assets.ui_font, strings.clone_to_cstring(label, context.temp_allocator), 530, 98, 18, COLOR_GOLD)
+	if boss_count == 0 {
+		return
+	}
+	if boss_count > 1 {
+		label = "THE EVIL WIZARDS"
+	}
+	health_ratio: f32 = 0
+	if max_health > 0 {
+		health_ratio = clamp_f32(f32(current_health)/f32(max_health), 0, 1)
+	}
+	label_x := i32((f32(WINDOW_WIDTH)-ui_text_width(game.assets.ui_font, strings.clone_to_cstring(label, context.temp_allocator), 18))/2)
+	ui_text(game.assets.ui_font, strings.clone_to_cstring(label, context.temp_allocator), label_x, 98, 18, COLOR_GOLD)
 	rl.DrawRectangle(470, 124, 340, 14, rl.Color{31, 23, 30, 255})
 	rl.DrawRectangle(472, 126, i32(336*health_ratio), 10, rl.Color{180, 62, 70, 255})
 }

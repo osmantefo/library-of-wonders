@@ -254,7 +254,7 @@ damage_enemy :: proc(game: ^Game_State, enemy_index: int, attack_serial: int, kn
 	enemy.health -= 1
 	enemy.last_attack_serial = attack_serial
 	enemy.hurt_time = 0.24
-	if enemy.type_id != .MUSHROOM {
+	if game.creature_catalog[int(enemy.type_id)].behavior != "turret" {
 		enemy.knockback_x = knockback
 	}
 	if enemy.health <= 0 {

@@ -67,37 +67,28 @@ Level_Run :: struct {
 	fable_collection_time: f32,
 }
 
-LEVEL_ENEMY_TYPES :: [MAX_LEVEL_ENEMIES]Creature_Type{
-	.FLYING_EYE, .GOBLIN, .MUSHROOM, .SKELETON,
-	.FLYING_EYE, .GOBLIN, .MUSHROOM, .SKELETON,
-}
-LEVEL_ENEMY_X :: [MAX_LEVEL_ENEMIES]f32{1450, 1950, 2500, 3000, 3500, 3950, 4400, 4720}
-
 initialize_level_run :: proc(game: ^Game_State) {
 	game.level_run = {}
 	game.level_run.checkpoint_x = LEVELS[game.active_level].spawn.x
-	if game.active_level != 0 {
-		return
-	}
-
-	game.level_run.enemy_count = MAX_LEVEL_ENEMIES
-	enemy_types := LEVEL_ENEMY_TYPES
-	enemy_x := LEVEL_ENEMY_X
-	for i in 0..<MAX_LEVEL_ENEMIES {
-		type_id := enemy_types[i]
+	roster := game.enemy_rosters.levels[game.active_level]
+	for spawn, i in roster.enemies {
+		type_id, found := creature_type_by_name(spawn.creature, game.creature_catalog)
+		if !found {
+			panic("Enemy roster refers to a creature missing from the catalog")
+		}
 		config := game.creature_catalog[int(type_id)]
-		support_y := level_support_y(enemy_x[i])
-		if type_id == .FLYING_EYE {
-			support_y = level_ground_y()
+		support_y := level_support_y_for_level(game.active_level, spawn.x)
+		if config.behavior == "flying" || config.behavior == "flying_melee" {
+			support_y = level_ground_y_for_level(game.active_level)
 		}
 		game.level_run.enemies[i] = Enemy{
 			type_id = type_id,
-			home_x = enemy_x[i],
-			patrol_target = enemy_x[i] - config.patrol_range,
+			home_x = spawn.x,
+			patrol_target = spawn.x-config.patrol_range,
 			support_y = support_y,
 			position = {
-				enemy_x[i],
-				support_y - config.hover_height - config.collision_height / 2,
+				spawn.x,
+				support_y-config.hover_height-config.collision_height/2,
 			},
 			health = config.hits_to_kill,
 			alive = true,
@@ -106,6 +97,7 @@ initialize_level_run :: proc(game: ^Game_State) {
 			patrol_pause = 0.6,
 			orbit_phase = f32(i) * 1.7,
 		}
+		game.level_run.enemy_count += 1
 	}
 }
 
@@ -174,12 +166,12 @@ update_enemies :: proc(game: ^Game_State, dt: f32) {
 		enemy.attack_cooldown = max_f32(0, enemy.attack_cooldown - dt)
 		enemy.melee_cooldown = max_f32(0, enemy.melee_cooldown - dt)
 		enemy.attack_animation = max_f32(0, enemy.attack_animation - dt)
-		if visible && enemy.type_id != .MUSHROOM {
+		if visible && config.behavior != "turret" {
 			target_x := enemy.position.x+enemy.knockback_x*dt
-			if enemy.type_id == .FLYING_EYE || enemy_can_walk_to_x(game, enemy, config, target_x) {
+			if enemy_type_uses_flying_physics(config) || enemy_can_walk_to_x(game, enemy, config, target_x) {
 				enemy.position.x = target_x
 			}
-		} else if enemy.type_id == .MUSHROOM {
+		} else if config.behavior == "turret" {
 			enemy.knockback_x = 0
 		}
 		enemy.knockback_x = approach_zero(enemy.knockback_x, 700 * dt)
@@ -201,10 +193,10 @@ update_enemies :: proc(game: ^Game_State, dt: f32) {
 	}
 
 	update_enemy_vertical_motion :: proc(enemy: ^Enemy, config: Creature_Config, dt: f32, level_id: int) {
-		if enemy.type_id == .FLYING_EYE {
+		if config.behavior == "flying" || config.behavior == "flying_melee" {
 			return
 		}
-		if enemy.type_id == .MUSHROOM {
+		if config.behavior == "turret" {
 			enemy.position.y = enemy.support_y - config.collision_height / 2
 			enemy.velocity_y = 0
 			enemy.grounded = true
@@ -268,6 +260,10 @@ update_enemies :: proc(game: ^Game_State, dt: f32) {
 
 spawn_enemy_projectile :: proc(game: ^Game_State, enemy_index: int, bomb: bool) -> bool {
 	run := &game.level_run
+	enemy_config := game.creature_catalog[int(run.enemies[enemy_index].type_id)]
+	if enemy_config.projectile_path == "" {
+		return false
+	}
 	for i in 0..<MAX_ENEMY_PROJECTILES {
 		if run.projectiles[i].active {
 			continue
@@ -345,15 +341,16 @@ render_enemies :: proc(game: ^Game_State) {
 		if !enemy.alive {
 			render_enemy_death_effect(enemy)
 		}
-		frame_index := 0
-		if enemy.alive && enemy.attack_animation > 0 {
-			frame_index = int((0.6 - enemy.attack_animation) / 0.07) % config.frame_count
+		frame_index := int(enemy.animation_time*config.animation_fps) % config.frame_count
+		if enemy.attack_animation > 0 {
+			frame_index = int((0.7-enemy.attack_animation)*config.animation_fps) % config.frame_count
 		}
 		if !enemy.alive {
 			frame_index = config.frame_count - 1
 		}
 		source_x := f32(frame_index * config.frame_width)
 		source_width := f32(config.frame_width)
+		source_y := f32(config.frame_row*config.frame_height)
 		if !enemy.facing_left {
 			source_x += source_width
 			source_width = -source_width
@@ -365,15 +362,14 @@ render_enemies :: proc(game: ^Game_State) {
 			alpha := u8(clamp_f32(255 * (1 - enemy.death_time / ENEMY_DEATH_FADE_DURATION), 0, 255))
 			tint = rl.Color{190, 190, 190, alpha}
 		}
-		scale := f32(1.35)
 		rl.DrawTexturePro(
 			texture,
-			rl.Rectangle{source_x, 0, source_width, f32(config.frame_height)},
+			rl.Rectangle{source_x, source_y, source_width, f32(config.frame_height)},
 			rl.Rectangle{
-				enemy.position.x - f32(config.frame_width) * scale / 2,
-				enemy.position.y - f32(config.frame_height) * scale / 2,
-				f32(config.frame_width) * scale,
-				f32(config.frame_height) * scale,
+				enemy.position.x-config.render_width/2,
+				enemy.position.y-config.render_height/2,
+				config.render_width,
+				config.render_height,
 			},
 			rl.Vector2{0, 0},
 			0,
@@ -410,6 +406,10 @@ render_enemies :: proc(game: ^Game_State) {
 			rl.WHITE,
 		)
 	}
+}
+
+enemy_type_uses_flying_physics :: proc(config: Creature_Config) -> bool {
+	return config.behavior == "flying" || config.behavior == "flying_melee"
 }
 
 enemy_should_render :: proc(enemy: Enemy) -> bool {

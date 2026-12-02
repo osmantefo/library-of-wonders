@@ -1,0 +1,85 @@
+{
+  "levels": [
+    {
+      "enemies": [
+        {"creature": "Flying Eye", "x": 1450},
+        {"creature": "Goblin", "x": 1950},
+        {"creature": "Mushroom", "x": 2500},
+        {"creature": "Skeleton", "x": 3000},
+        {"creature": "Flying Eye", "x": 3500},
+        {"creature": "Goblin", "x": 3950},
+        {"creature": "Mushroom", "x": 4400},
+        {"creature": "Skeleton", "x": 4720}
+      ],
+      "bosses": [
+        {"creature": "Evil Wizard", "x": 230},
+        {"creature": "Evil Wizard 2", "x": 1050}
+      ]
+    },
+    {
+      "enemies": [
+        {"creature": "Hobgoblin", "x": 900},
+        {"creature": "Rat", "x": 1450},
+        {"creature": "Skullwolf", "x": 3000},
+        {"creature": "Goblin", "x": 3950},
+        {"creature": "Bat", "x": 4450},
+        {"creature": "Skeleton", "x": 6300}
+      ],
+      "bosses": [
+        {"creature": "Frost Guardian", "x": 640}
+      ]
+    },
+    {
+      "enemies": [
+        {"creature": "Skeleton", "x": 850},
+        {"creature": "Blue Golem", "x": 1500},
+        {"creature": "Hobgoblin", "x": 2800},
+        {"creature": "Skullwolf", "x": 4100},
+        {"creature": "Rat", "x": 5200},
+        {"creature": "Blue Golem", "x": 6600}
+      ],
+      "bosses": [
+        {"creature": "Mecha-stone Golem", "x": 640}
+      ]
+    },
+    {
+      "enemies": [
+        {"creature": "Goblin", "x": 900},
+        {"creature": "Orange Golem", "x": 1700},
+        {"creature": "Skullwolf", "x": 3000},
+        {"creature": "Bat", "x": 4100},
+        {"creature": "Skeleton", "x": 5400},
+        {"creature": "Orange Golem", "x": 7000}
+      ],
+      "bosses": [
+        {"creature": "Bringer of Death", "x": 640}
+      ]
+    },
+    {
+      "enemies": [
+        {"creature": "Nightborne", "x": 900},
+        {"creature": "Skeleton", "x": 1500},
+        {"creature": "Skullwolf", "x": 3000},
+        {"creature": "Rat", "x": 4300},
+        {"creature": "Necromancer", "x": 5600},
+        {"creature": "Bat", "x": 7500}
+      ],
+      "bosses": [
+        {"creature": "Cthulhu", "x": 640}
+      ]
+    },
+    {
+      "enemies": [
+        {"creature": "Necromancer", "x": 900},
+        {"creature": "Nightborne", "x": 1900},
+        {"creature": "Skullwolf", "x": 3200},
+        {"creature": "Bat", "x": 5000},
+        {"creature": "Rat", "x": 6700},
+        {"creature": "Skeleton", "x": 8200}
+      ],
+      "bosses": [
+        {"creature": "Undead Executioner", "x": 640}
+      ]
+    }
+  ]
+}

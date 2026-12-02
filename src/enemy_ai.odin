@@ -16,18 +16,24 @@ update_enemy_ai :: proc(game: ^Game_State, enemy_index: int, dt: f32, visible: b
 	distance_y := abs_f32(game.player.position.y - enemy.position.y)
 	enemy.facing_left = delta_x < 0
 
-	switch enemy.type_id {
-	case .FLYING_EYE:
+	switch config.behavior {
+	case "flying":
 		if visible {
 			update_flying_eye(game, enemy_index, dt, config, distance_x)
 		}
-	case .MUSHROOM:
+	case "flying_melee":
+		if visible {
+			update_flying_melee(game, enemy_index, dt, config, distance_x, distance_y)
+		}
+	case "turret":
 		if visible {
 			update_mushroom(game, enemy_index, config, distance_x, distance_y)
 		}
-	case .GOBLIN:
+	case "bomber":
 		update_goblin(game, enemy_index, dt, config, distance_x, visible)
-	case .SKELETON:
+	case "ranged":
+		update_ranged_creature(game, enemy_index, dt, config, distance_x, visible)
+	case "melee":
 		update_skeleton(game, enemy_index, dt, config, distance_x, visible)
 	}
 }
@@ -54,6 +60,25 @@ update_flying_eye :: proc(game: ^Game_State, enemy_index: int, dt: f32, config: 
 	}
 }
 
+update_flying_melee :: proc(game: ^Game_State, enemy_index: int, dt: f32, config: Creature_Config, distance_x, distance_y: f32) {
+	enemy := &game.level_run.enemies[enemy_index]
+	if distance_x <= config.aggro_range {
+		enemy.aggressive = true
+	}
+	if !enemy.aggressive {
+		return
+	}
+	enemy.orbit_phase += dt*1.4
+	target_x := game.player.position.x+sign_f32(enemy.position.x-game.player.position.x)*config.orbit_radius
+	target_y := game.player.position.y-48+math.sin(enemy.orbit_phase)*22
+	enemy.position.x = move_towards(enemy.position.x, target_x, config.move_speed*dt)
+	enemy.position.y = move_towards(enemy.position.y, target_y, config.move_speed*0.8*dt)
+	enemy.facing_left = game.player.position.x < enemy.position.x
+	if distance_x < config.attack_range && distance_y < config.collision_height+game.player.radius {
+		enemy_melee_player(game, enemy_index, config.attack_damage, 1.0)
+	}
+}
+
 update_mushroom :: proc(game: ^Game_State, enemy_index: int, config: Creature_Config, distance_x, distance_y: f32) {
 	enemy := &game.level_run.enemies[enemy_index]
 	enemy.position.y = enemy.support_y - config.collision_height/2
@@ -70,6 +95,50 @@ update_mushroom :: proc(game: ^Game_State, enemy_index: int, config: Creature_Co
 			enemy.attack_cooldown = 2.0
 			enemy.attack_animation = 0.55
 		}
+	}
+}
+
+update_ranged_creature :: proc(game: ^Game_State, enemy_index: int, dt: f32, config: Creature_Config, distance_x: f32, visible: bool) {
+	enemy := &game.level_run.enemies[enemy_index]
+	if visible && !enemy.aggressive && distance_x <= config.aggro_range {
+		enemy.aggressive = true
+	}
+	if !enemy.aggressive {
+		if enemy.patrol_pause > 0 {
+			enemy.patrol_pause -= dt
+			return
+		}
+		if move_patrol_enemy(game, enemy, config, enemy.patrol_target, config.move_speed*0.45, dt) {
+			enemy.patrol_target = enemy.home_x-(enemy.patrol_target-enemy.home_x)
+			enemy.patrol_pause = 0.8
+		}
+		return
+	}
+	if !visible {
+		return
+	}
+
+	delta_x := game.player.position.x-enemy.position.x
+	enemy.facing_left = delta_x < 0
+	if distance_x < config.attack_range*0.55 {
+		target_x := enemy.position.x-sign_f32(delta_x)*config.move_speed*dt
+		if enemy_can_walk_to_x(game, enemy, config, target_x) {
+			enemy.position.x = target_x
+		}
+	} else if distance_x > config.attack_range*0.9 {
+		target_x := enemy.position.x+sign_f32(delta_x)*config.move_speed*dt
+		if enemy_can_walk_to_x(game, enemy, config, target_x) {
+			enemy.position.x = target_x
+		}
+	}
+	if distance_x <= config.attack_range && enemy.attack_cooldown <= 0 {
+		if spawn_enemy_projectile(game, enemy_index, false) {
+			enemy.attack_cooldown = 2.2
+			enemy.attack_animation = 0.7
+		}
+	}
+	if distance_x <= config.collision_width/2+game.player.radius+8 {
+		enemy_melee_player(game, enemy_index, config.attack_damage, 1.2)
 	}
 }
 
