@@ -84,3 +84,22 @@ Platform \& Tools: PC, Odin, Raylib
 
 Anything else unusual that needs explaining (if applicable):
 
+
+# Architecture
+
+## Runtime flow
+
+`main.odin` locates the project data, initializes Raylib, loads JSON settings and graphics/audio resources, constructs `Game_State`, and then updates and renders once per frame. `game_state.odin` owns the active screen and delegates to the title, lobby, or book-level systems. Resource cleanup happens when the main procedure exits.
+
+The hub's room, book, and stair connections are defined in `world.odin`; `lobby.odin` handles movement, floor changes, interactions, and librarian behavior. `lobby_decor.odin` supplies visual dressing and book/hall information panels. The six book layouts and optional boss rooms are defined in `level.odin`, while `level_flow.odin` handles checkpoints, pause/results states, respawn, and completion.
+
+## Gameplay systems
+
+- **Player:** `player.odin` selects animations and draws the character. `platformer.odin` applies movement, jump assistance, attack timing, and hit resolution. `platformer_physics.odin` handles platforms, pits, shafts, lower passages, and themed ground. `player_health.odin` owns health changes, siphon feedback, and the HUD.
+- **Enemies:** `creature_data.odin` loads creature profiles and per-book rosters. `enemy.odin` manages enemy/projectile state, collision, death, and drawing. `enemy_ai.odin` updates normal enemy decisions and boss-specific phases and attacks.
+- **Progression:** `progression.odin` records cleared books and written Fables in `save/progression.json`. A new game resets that data.
+- **Audio and UI:** `audio.odin` selects music by screen/book/boss state and maps action cues to sound effects. `ui.odin` and `rules.odin` provide shared text, dimensions, and colors.
+
+## Data ownership
+
+Player and enemy tuning, sprite paths, animation clips, and enemy placements live in JSON under `data/`. The overall library layout, book-level geometry, and some encounter rules remain Odin code. `world_test.odin` checks the important contracts across those systems; it is a test file, not part of the runtime loop.

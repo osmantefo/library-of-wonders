@@ -1,0 +1,30 @@
+Findings:
+    Rolling over pitfalls lets the player cross over it without falling.
+    The librarian is floating. Their dialogue box doesn't move with them
+    The third book background/map assets didnt load and it was empty
+    The hidden chamber boss respawns when replaying the level
+    In the last hall the layers hide the platforms but the player can move through it
+    The jump is too high
+    The hidden door in level 1 doesnt work
+    The health bar doesn't show the hp siphyon from killing enemies 
+    The enemies dont disapper after dying
+    The mini boss is too slow, the fight is easy
+    The underway passage doesn't work. It's just a small hole you walk through
+
+
+
+Fixes/changes:
+    The librarian is floating. Their dialogue box doesn't move with them - fixed
+    The health bar doesn't show the hp siphyon from killing enemies - fixed
+    The hidden door in level 1 doesnt work - fixed
+    The third book background/map assets didnt load and it was empty - fixed
+
+    In the last hall the layers hide the platforms but the player can move through it - not fixed yet
+    The hidden chamber boss respawns when replaying the level - not fixed yet
+    The enemies dont disapper after dying - not fixed yet
+    The underway passage doesn't work. It's just a small hole you walk through - not fixed yet | probably just removing it
+
+
+
+Keeping:
+    Rolling over pitfalls lets the player cross over it without falling - not intended but ill keep it
