@@ -44,6 +44,7 @@ Enemy :: struct {
 	animation_time:     f32,
 	attack_cooldown:    f32,
 	melee_cooldown:     f32,
+	melee_attack_hit:   bool,
 	attack_animation:   f32,
 	animation_state:    Creature_Animation_State,
 	boss_action:        Boss_Action,
@@ -84,7 +85,6 @@ Level_Run :: struct {
 	checkpoint_x:     f32,
 	checkpoint_index: int,
 	finished:         bool,
-	relic_collected:  bool,
 	in_optional_room: bool,
 	optional_room_cleared: bool,
 	optional_room_return_position: rl.Vector2,
@@ -212,7 +212,16 @@ update_enemies :: proc(game: ^Game_State, dt: f32) {
 			enemy.knockback_x = 0
 		}
 		enemy.knockback_x = approach_zero(enemy.knockback_x, 700 * dt)
+		previous_attack_animation := enemy.attack_animation
+		previous_boss_action := enemy.boss_action
 		update_enemy_ai(game, i, dt, visible)
+		if config.is_boss {
+			if previous_boss_action == .NONE && enemy.boss_action != .NONE {
+				play_game_sound(game, boss_action_sound(enemy.type_id, enemy.boss_action))
+			}
+		} else if previous_attack_animation <= 0 && enemy.attack_animation > 0 {
+			play_game_sound(game, enemy_attack_sound(enemy.type_id))
+		}
 		desired_animation := Creature_Animation_State.IDLE
 		if enemy.hurt_time > 0 && enemy.boss_invulnerable <= 0 {
 			desired_animation = .HURT
@@ -427,6 +436,9 @@ update_enemy_projectiles :: proc(game: ^Game_State, dt: f32) {
 		}
 		if abs_f32(projectile.position.x-game.player.position.x) < hit_radius_x+game.player.radius &&
 		   abs_f32(projectile.position.y-game.player.position.y) < hit_radius_y+game.player.radius {
+			if projectile.type_id == .EVIL_WIZARD || projectile.type_id == .EVIL_WIZARD_2 {
+				play_game_sound(game, .FIRE_EXPLOSION)
+			}
 			apply_player_hit(game, projectile.source_enemy, projectile.damage, sign_f32(projectile.velocity.x), game.player.config.hit_knockback)
 			projectile.active = false
 			run.projectile_count -= 1
@@ -465,7 +477,7 @@ render_enemies :: proc(game: ^Game_State) {
 			source_x = 0
 			source_y = f32((clip.frame_row+frame_index)*clip.frame_height)
 		}
-		if !enemy.facing_left {
+		if enemy_sprite_should_flip(enemy.facing_left, config.sprite_facing_reversed) {
 			source_x += source_width
 			source_width = -source_width
 		}
@@ -481,7 +493,7 @@ render_enemies :: proc(game: ^Game_State) {
 			rl.Rectangle{source_x, source_y, source_width, f32(clip.frame_height)},
 			rl.Rectangle{
 				enemy.position.x-config.render_width/2,
-				enemy.position.y-config.render_height/2,
+				enemy.position.y-config.render_height/2+config.render_y_offset,
 				config.render_width,
 				config.render_height,
 			},

@@ -56,6 +56,7 @@ update_level :: proc(game: ^Game_State, dt: f32) {
 	}
 
     if rl.IsKeyPressed(.ESCAPE) {
+		play_game_sound(game, .MENU_OPEN)
         game.pause_choice = 0
         game.screen = .PAUSED
         return
@@ -100,13 +101,6 @@ update_level :: proc(game: ^Game_State, dt: f32) {
 	ground_y := level_ground_y_for_level(game.active_level)
 	camera_target_y := level_camera_target_y_for_player(game.active_level, game.player.position.y)
 	game.camera.target.y += (camera_target_y-game.camera.target.y)*min_f32(1, dt*6)
-	if game.active_level == 0 && !game.level_run.relic_collected {
-	    relic_position := rl.Vector2{3160, LEVEL_PLATFORMS[1].bounds.y - 38}
-	    if distance_squared(game.player.position, relic_position) <= 46 * 46 {
-	        game.level_run.relic_collected = true
-	        set_message(game, "You found a secret relic. Reach the exit to keep it.")
-	    }
-	}
 	update_enemies(game, dt)
     if game.screen != .LEVEL {
     	return
@@ -138,6 +132,7 @@ start_level_exit_transition :: proc(game: ^Game_State) {
 	}
 	game.level_run.exit_activated = true
 	game.level_run.exit_animation_time = 0
+	play_game_sound(game, .PORTAL_ACTIVATE)
 	game.player.velocity_y = 0
 	game.player.grounded = true
 	game.player.is_moving = false
@@ -206,6 +201,7 @@ enter_optional_room :: proc(game: ^Game_State) {
 	}
 	game.level_run.optional_room_return_position = game.player.position
 	game.level_run.in_optional_room = true
+	play_game_sound(game, .PICKUP)
 	game.level_run.optional_room_cleared =
 		game.level_run.optional_room_cleared || game.progression.books[game.active_level].fable_written
 	game.level_run.suspended_enemy_count = game.level_run.enemy_count
@@ -302,6 +298,7 @@ start_fable_collection :: proc(game: ^Game_State) {
 		return
 	}
 	game.level_run.fable_collection_active = true
+	play_game_sound(game, .PICKUP)
 	game.level_run.fable_collection_time = 0
 	game.player.velocity_y = 0
 	game.player.grounded = true
@@ -357,9 +354,6 @@ render_level :: proc(game: ^Game_State) {
 		}
 		if level.theme == .CORRIDOR {
 			render_corridor_torches(game)
-			if !game.level_run.relic_collected {
-				render_secret_relic(game.level_run.animation_time)
-			}
 		}
 		render_level_checkpoints(game)
 	}
@@ -379,6 +373,9 @@ render_level :: proc(game: ^Game_State) {
 
     ui_text(game.assets.ui_font, strings.clone_to_cstring(level.name, context.temp_allocator), 520, 20, 24, COLOR_GOLD)
     render_player_health(game)
+	if game.message_time > 0 && game.message == "Bookmark Reached" {
+		render_bookmark_reached_notice(game)
+	}
 	if game.level_run.in_optional_room {
     	if !game.level_run.optional_room_cleared {
     		ui_text(game.assets.ui_font, strings.clone_to_cstring("THE EXIT IS SEALED  |  DEFEAT THE GUARDIAN", context.temp_allocator), 390, 56, 18, COLOR_TEXT)
@@ -408,6 +405,15 @@ render_level :: proc(game: ^Game_State) {
 	if game.level_run.fable_collection_active {
 		render_fable_written_banner(game)
 	}
+}
+
+render_bookmark_reached_notice :: proc(game: ^Game_State) {
+	text := strings.clone_to_cstring("Bookmark Reached", context.temp_allocator)
+	width := ui_text_width(game.assets.ui_font, text, 20)+36
+	box := rl.Rectangle{(f32(WINDOW_WIDTH)-width)/2, 94, width, 42}
+	rl.DrawRectangleRec(box, rl.Color{12, 10, 27, 235})
+	rl.DrawRectangleLinesEx(box, 2, rl.Color{205, 178, 113, 255})
+	ui_text(game.assets.ui_font, text, i32(box.x+18), i32(box.y+10), 20, rl.Color{247, 239, 222, 255})
 }
 
 render_optional_room_background :: proc(game: ^Game_State, level: Level_Data, view_y, view_height: f32) {
@@ -829,14 +835,6 @@ render_corridor_layer :: proc(texture: rl.Texture2D, tile_width: i32, world_widt
 	}
 }
 
-render_secret_relic :: proc(animation_time: f32) {
-	position := rl.Vector2{3160, LEVEL_PLATFORMS[1].bounds.y - 38}
-	pulse := 1 + math.sin(animation_time * 3) * 0.12
-	rl.DrawCircleV(position, 24 * pulse, rl.Color{112, 221, 246, 40})
-	rl.DrawPoly(position, 4, 17 * pulse, 45, rl.Color{135, 231, 255, 255})
-	rl.DrawPoly(position, 4, 9 * pulse, 45, rl.Color{247, 249, 216, 255})
-}
-
 render_corridor_torches :: proc(game: ^Game_State) {
 	texture := game.assets.corridor_torch
 	frame := int(game.level_run.animation_time / 0.14) % 4
@@ -886,7 +884,4 @@ record_level_completion :: proc(game: ^Game_State) {
 	}
 	game.world.books[game.active_level].completed = true
 	game.progression.books[game.active_level].cleared = true
-	if game.active_level == 0 && game.level_run.relic_collected {
-		game.progression.books[game.active_level].relics_found = FIRST_BOOK_RELIC_COUNT
-	}
 }

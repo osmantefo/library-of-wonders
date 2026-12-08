@@ -6,6 +6,9 @@ HALL_COUNT :: 3
 ROOM_COUNT :: HALL_COUNT + 1
 FLOOR_COUNT :: 2
 BOOKS_PER_HALL :: 2
+LIBRARY_FLOOR_Y :: f32(WINDOW_HEIGHT) - 70
+LIBRARY_BACKGROUND_GROUND_Y :: f32(WINDOW_HEIGHT) - 50
+LIBRARY_GROUND_OFFSET :: LIBRARY_BACKGROUND_GROUND_Y - LIBRARY_FLOOR_Y
 
 HALL_NAMES :: [HALL_COUNT]string{
     "Fiction and Literature",
@@ -54,11 +57,25 @@ HALL_BOOK_DESCRIPTIONS :: [HALL_COUNT][BOOKS_PER_HALL]string{
     {"Meet creatures found only in unfinished stories.", "Discover a garden growing beyond the edge of the world."},
 }
 
+HALL_STAIRS :: [HALL_COUNT]Staircase{
+    {lower_x = 300, upper_x = 455},
+    {lower_x = 1000, upper_x = 845},
+    {lower_x = 960, upper_x = 1115},
+}
+
+HALL_BOOK_POSITIONS :: [HALL_COUNT][BOOKS_PER_HALL]rl.Vector2{
+    {rl.Vector2{765, 550}, rl.Vector2{715, 250}},
+    {rl.Vector2{1090, 550}, rl.Vector2{1080, 250}},
+    {rl.Vector2{390, 550}, rl.Vector2{390, 250}},
+}
+
 create_world :: proc() -> World {
     hall_names := HALL_NAMES
     hall_colors := HALL_COLORS
     hall_book_titles := HALL_BOOK_TITLES
     hall_book_descriptions := HALL_BOOK_DESCRIPTIONS
+    hall_stairs := HALL_STAIRS
+	hall_book_positions := HALL_BOOK_POSITIONS
     rooms := make([]Room, ROOM_COUNT, allocator=context.allocator)
     books := make([]Book_Entrance, HALL_COUNT * BOOKS_PER_HALL, allocator=context.allocator)
 
@@ -68,7 +85,7 @@ create_world :: proc() -> World {
         is_lobby = true,
         left_room = 1,
         right_room = HALL_COUNT,
-        floor_y = {630, 0},
+        floor_y = {LIBRARY_FLOOR_Y, 0},
         floor_count = 1,
     }
 
@@ -88,9 +105,9 @@ create_world :: proc() -> World {
             color = hall_colors[hall],
             left_room = left_room,
             right_room = right_room,
-            floor_y = {630, 320},
+            floor_y = {LIBRARY_FLOOR_Y, 320},
             floor_count = FLOOR_COUNT,
-            stairs = {{lower_x = 960, upper_x = 815}},
+            stairs = {hall_stairs[hall]},
             book_count = BOOKS_PER_HALL,
         }
 
@@ -105,7 +122,7 @@ create_world :: proc() -> World {
             floor_index = 0,
             title = hall_book_titles[hall][0],
             subtitle = hall_book_descriptions[hall][0],
-            position = {735, room.floor_y[0] - 48},
+            position = hall_book_positions[hall][0],
             level_id = first_book_id,
             unlocked = true,
         }
@@ -115,7 +132,7 @@ create_world :: proc() -> World {
             floor_index = 1,
             title = hall_book_titles[hall][1],
             subtitle = hall_book_descriptions[hall][1],
-            position = {690, room.floor_y[1] - 48},
+            position = hall_book_positions[hall][1],
             level_id = first_book_id + 1,
             unlocked = true,
         }

@@ -18,7 +18,7 @@
   "projectile_frame_width": 0,
   "projectile_frame_height": 0,
   "projectile_frame_count": 0,
-  "hits_to_kill": 5,
+  "hits_to_kill": 4,
   "move_speed": 38,
   "collision_width": 58,
   "collision_height": 94,

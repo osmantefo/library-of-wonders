@@ -61,7 +61,8 @@ activate_level_checkpoint :: proc(game: ^Game_State) {
 
 	game.level_run.checkpoint_x = checkpoint_x
 	game.level_run.checkpoint_index += 1
-	set_message(game, "Checkpoint reached.")
+	set_message(game, "Bookmark Reached", 2.5)
+	play_game_sound(game, .BOOKMARK_REACHED)
 }
 
 render_level_checkpoints :: proc(game: ^Game_State) {
@@ -82,24 +83,29 @@ render_level_checkpoints :: proc(game: ^Game_State) {
 		rl.DrawCircle(i32(checkpoint_x), i32(ground_y - 82), 13, rl.Color{20, 17, 33, 220})
 		rl.DrawCircleLines(i32(checkpoint_x), i32(ground_y - 82), 13, color)
 		rl.DrawCircle(i32(checkpoint_x), i32(ground_y - 82), 5, color)
-		rl.DrawText(rl.TextFormat("%d", i32(checkpoint_index+1)), i32(checkpoint_x - 4), i32(ground_y - 88), 12, rl.WHITE)
+		rl.DrawText(rl.TextFormat("BOOKMARK %d", i32(checkpoint_index+1)), i32(checkpoint_x - 40), i32(ground_y - 108), 10, rl.WHITE)
+		rl.DrawText(rl.TextFormat("B%d", i32(checkpoint_index+1)), i32(checkpoint_x - 7), i32(ground_y - 88), 12, rl.WHITE)
 	}
 }
 
 update_pause_menu :: proc(game: ^Game_State) {
 	if rl.IsKeyPressed(.ESCAPE) {
+		play_game_sound(game, .UI_CLICK)
 		game.screen = .LEVEL
 		return
 	}
 	if rl.IsKeyPressed(.UP) || rl.IsKeyPressed(.W) {
 		game.pause_choice = (game.pause_choice + 2) % 3
+		play_game_sound(game, .UI_CLICK)
 	}
 	if rl.IsKeyPressed(.DOWN) || rl.IsKeyPressed(.S) {
 		game.pause_choice = (game.pause_choice + 1) % 3
+		play_game_sound(game, .UI_CLICK)
 	}
 	if !rl.IsKeyPressed(.ENTER) && !rl.IsKeyPressed(.SPACE) {
 		return
 	}
+	play_game_sound(game, .UI_CLICK)
 
 	switch game.pause_choice {
 	case 0:
@@ -114,10 +120,13 @@ update_pause_menu :: proc(game: ^Game_State) {
 restart_from_checkpoint :: proc(game: ^Game_State) {
 	set_player_at_checkpoint(game, game.player.max_health)
 	game.screen = .LEVEL
-	set_message(game, "Restarted from the last checkpoint.")
+	set_message(game, "Restarted from the last bookmark.")
 }
 
 respawn_at_checkpoint :: proc(game: ^Game_State) {
+	if game.player.action != .DEATH {
+		play_game_sound(game, .PLAYER_DEATH)
+	}
 	if game.level_run.in_optional_room {
 		leave_optional_room(game, true)
 	}
@@ -126,7 +135,7 @@ respawn_at_checkpoint :: proc(game: ^Game_State) {
 		respawn_health = 1
 	}
 	set_player_at_checkpoint(game, respawn_health)
-	set_message(game, "You were rescued at the last checkpoint.")
+	set_message(game, "You were rescued at the last bookmark.")
 }
 
 set_player_at_checkpoint :: proc(game: ^Game_State, health: int) {
@@ -168,18 +177,22 @@ set_player_at_checkpoint :: proc(game: ^Game_State, health: int) {
 
 update_level_results :: proc(game: ^Game_State) {
 	if rl.IsKeyPressed(.ESCAPE) {
+		play_game_sound(game, .UI_CLICK)
 		return_to_lobby(game, false)
 		return
 	}
 	if rl.IsKeyPressed(.UP) || rl.IsKeyPressed(.W) {
 		game.results_choice = (game.results_choice + 1) % 2
+		play_game_sound(game, .UI_CLICK)
 	}
 	if rl.IsKeyPressed(.DOWN) || rl.IsKeyPressed(.S) {
 		game.results_choice = (game.results_choice + 1) % 2
+		play_game_sound(game, .UI_CLICK)
 	}
 	if !rl.IsKeyPressed(.ENTER) && !rl.IsKeyPressed(.SPACE) {
 		return
 	}
+	play_game_sound(game, .UI_CLICK)
 	if game.results_choice == 0 {
 		return_to_lobby(game, false)
 	} else {
@@ -189,7 +202,7 @@ update_level_results :: proc(game: ^Game_State) {
 
 render_pause_menu :: proc(game: ^Game_State) {
 	render_flow_panel(game, "PAUSED")
-	options := [3]string{"Resume", "Restart from Checkpoint", "Return to Library"}
+	options := [3]string{"Resume", "Restart from Bookmark", "Return to Library"}
 	for i in 0..<len(options) {
 		render_flow_option(game, options[i], i, game.pause_choice, i32(326+i*52))
 	}
@@ -205,11 +218,8 @@ render_level_results :: proc(game: ^Game_State) {
 	render_flow_text(game, strings.clone_to_cstring(LEVELS[game.active_level].name, context.temp_allocator), 420, 238, 24, rl.Color{255, 232, 173, 255})
 	render_flow_text(game, strings.clone_to_cstring(fmt.aprintf("Time: %02d:%02d", minutes, seconds), context.temp_allocator), 430, 284, 21, rl.Color{255, 255, 255, 255})
 	render_flow_text(game, strings.clone_to_cstring(fmt.aprintf("Damage taken: %d", run.damage_taken), context.temp_allocator), 430, 318, 21, rl.Color{255, 255, 255, 255})
-	relic_status := "Secret relic: not found"
-	if run.relic_collected {
-		relic_status = "Secret relic: found"
-	}
-	render_flow_text(game, strings.clone_to_cstring(relic_status, context.temp_allocator), 430, 352, 21, rl.Color{255, 255, 255, 255})
+	fable_status := book_fable_status(game.progression.books[game.active_level])
+	render_flow_text(game, strings.clone_to_cstring(fable_status, context.temp_allocator), 430, 352, 21, rl.Color{255, 255, 255, 255})
 	options := [2]string{"Return to Library", "Replay Book"}
 	for i in 0..<len(options) {
 		render_flow_option(game, options[i], i, game.results_choice, i32(420+i*48))

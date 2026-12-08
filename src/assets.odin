@@ -111,7 +111,9 @@ Game_Assets :: struct {
 	ui_font:         rl.Font,
 	title_font:      rl.Font,
 	render_target:   rl.RenderTexture2D,
-	music:           rl.Music,
+	sounds:           [GAME_SOUND_COUNT]rl.Sound,
+	music_tracks:     [GAME_MUSIC_COUNT]rl.Music,
+	current_music_track: int,
 }
 
 Creature_Assets :: struct {
@@ -122,7 +124,17 @@ Creature_Assets :: struct {
 	laser: rl.Texture2D,
 }
 
-load_creature_animation_texture :: proc(clip: Creature_Animation_Clip) -> rl.Texture2D {
+apply_creature_animation_color_key :: proc(image: ^rl.Image, color_key: [3]u8) {
+	if color_key[0] != 0 || color_key[1] != 0 || color_key[2] != 0 {
+		rl.ImageColorReplace(
+			image,
+			rl.Color{color_key[0], color_key[1], color_key[2], 255},
+			rl.Color{0, 0, 0, 0},
+		)
+	}
+}
+
+load_creature_animation_texture :: proc(clip: Creature_Animation_Clip, color_key: [3]u8) -> rl.Texture2D {
 	path := strings.clone_to_cstring(clip.sprite_path, context.temp_allocator)
 	if clip.vertical {
 		frame_count: c.int
@@ -140,6 +152,7 @@ load_creature_animation_texture :: proc(clip: Creature_Animation_Clip) -> rl.Tex
 		if image.height < c.int(clip.frame_height*(clip.frame_row+clip.frame_count)) {
 			fmt.panicf("Creature GIF frame strip is shorter than its animation clip: %s", clip.sprite_path)
 		}
+		apply_creature_animation_color_key(&image, color_key)
 		texture := rl.LoadTextureFromImage(image)
 		if !rl.IsTextureValid(texture) {
 			fmt.panicf("Could not upload creature animation: %s", clip.sprite_path)
@@ -187,8 +200,9 @@ load_game_assets :: proc(config: Player_Config, creature_catalog: [CREATURE_COUN
 		ui_font = rl.LoadFontEx(cstring(UI_FONT_PATH), 48, nil, 0),
 		title_font = rl.LoadFontEx(cstring(TITLE_FONT_PATH), 48, nil, 0),
 		render_target = rl.LoadRenderTexture(WINDOW_WIDTH, WINDOW_HEIGHT),
-		music = rl.LoadMusicStream(cstring(GAME_MUSIC_PATH)),
+		current_music_track = -1,
 	}
+	load_game_audio(&assets)
 	for i in 0..<PLAYER_ANIMATION_COUNT {
 		path := animation_paths[i]
 		assets.player_animations[i] = rl.LoadTexture(strings.clone_to_cstring(path, context.temp_allocator))
@@ -233,9 +247,6 @@ load_game_assets :: proc(config: Player_Config, creature_catalog: [CREATURE_COUN
 	   assets.tiny_library_assets.width < i32(item_config.scroll_source_x+item_config.scroll_source_width) ||
 	   assets.tiny_library_assets.height < i32(item_config.scroll_open_source_y+item_config.scroll_source_height) {
 		panic("Level item textures do not match data/level_items.json")
-	}
-	if !rl.IsMusicValid(assets.music) {
-		panic("Could not load game music: " + GAME_MUSIC_PATH)
 	}
 	if !rl.IsTextureValid(assets.librarian_idle) {
 		panic("Could not load librarian idle sprite: " + LIBRARIAN_IDLE_PATH)
@@ -325,7 +336,7 @@ load_game_assets :: proc(config: Player_Config, creature_catalog: [CREATURE_COUN
 				}
 			}
 			if !reused {
-				texture = load_creature_animation_texture(clip)
+				texture = load_creature_animation_texture(clip, creature_catalog[i].background_color_key)
 				assets.creatures[i].animation_owned[state_index] = true
 			}
 			dimensions_invalid := false
@@ -383,8 +394,6 @@ load_game_assets :: proc(config: Player_Config, creature_catalog: [CREATURE_COUN
 		}
 	}
 
-	assets.music.looping = true
-	rl.SetMusicVolume(assets.music, 0.5)
 	for texture in assets.player_animations {
 		rl.SetTextureFilter(texture, .POINT)
 	}
@@ -427,12 +436,7 @@ load_game_assets :: proc(config: Player_Config, creature_catalog: [CREATURE_COUN
 	for texture in corridor_textures {
 		rl.SetTextureFilter(texture, .POINT)
 	}
-	rl.PlayMusicStream(assets.music)
 	return assets
-}
-
-update_game_audio :: proc(assets: Game_Assets) {
-	rl.UpdateMusicStream(assets.music)
 }
 
 unload_game_assets :: proc(assets: Game_Assets) {
@@ -486,5 +490,5 @@ unload_game_assets :: proc(assets: Game_Assets) {
 	rl.UnloadFont(assets.ui_font)
 	rl.UnloadFont(assets.title_font)
 	rl.UnloadRenderTexture(assets.render_target)
-	rl.UnloadMusicStream(assets.music)
+	unload_game_audio(assets)
 }

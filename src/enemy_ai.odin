@@ -288,7 +288,7 @@ update_boss_ai :: proc(
 			begin_boss_action(enemy, .MELEE, 0)
 		} else if distance_x <= config.aggro_range && enemy.boss_special_cooldown <= 0 {
 			begin_boss_action(enemy, .WIZARD_FIREBALL, 0)
-			enemy.boss_special_cooldown = 2.4
+			enemy.boss_special_cooldown = 4.0
 		}
 	case .FROST_GUARDIAN:
 		if distance_x <= config.attack_range+22 {
@@ -598,6 +598,10 @@ update_goblin :: proc(game: ^Game_State, enemy_index: int, dt: f32, config: Crea
 
 update_skeleton :: proc(game: ^Game_State, enemy_index: int, dt: f32, config: Creature_Config, distance_x: f32, visible: bool) {
 	enemy := &game.level_run.enemies[enemy_index]
+	if enemy.type_id == .NIGHTBORNE {
+		update_nightborne(game, enemy_index, dt, config, distance_x, visible)
+		return
+	}
 	if visible && !enemy.aggressive && distance_x <= config.aggro_range {
 		enemy.aggressive = true
 	}
@@ -631,6 +635,60 @@ update_skeleton :: proc(game: ^Game_State, enemy_index: int, dt: f32, config: Cr
 		case 3: enemy.patrol_target = enemy.home_x + config.patrol_range*0.45
 		}
 		enemy.patrol_pause = 1.35
+	}
+}
+
+update_nightborne :: proc(game: ^Game_State, enemy_index: int, dt: f32, config: Creature_Config, distance_x: f32, visible: bool) {
+	enemy := &game.level_run.enemies[enemy_index]
+	if visible && !enemy.aggressive && distance_x <= config.aggro_range {
+		enemy.aggressive = true
+	}
+	if !enemy.aggressive {
+		if enemy.patrol_pause > 0 {
+			enemy.patrol_pause -= dt
+			return
+		}
+		if move_patrol_enemy(game, enemy, config, enemy.patrol_target, config.move_speed*0.55, dt) {
+			enemy.patrol_target = enemy.home_x-(enemy.patrol_target-enemy.home_x)
+			enemy.patrol_pause = 0.8
+		}
+		return
+	}
+	if !visible {
+		return
+	}
+
+	delta_x := game.player.position.x-enemy.position.x
+	enemy.facing_left = delta_x < 0
+	in_attack_range := distance_x <= config.attack_range &&
+	                   abs_f32(game.player.position.y-enemy.position.y) <= config.collision_height/2+game.player.radius+22
+	if !in_attack_range {
+		if enemy.attack_animation <= 0 {
+			target_x := enemy.position.x+sign_f32(delta_x)*config.move_speed*dt
+			if enemy_can_walk_to_x(game, enemy, config, target_x) {
+				enemy.position.x = target_x
+			}
+		}
+		return
+	}
+
+	if enemy.attack_animation <= 0 && enemy.melee_cooldown <= 0 {
+		enemy.attack_animation = 0.62
+		enemy.melee_cooldown = 1.15
+		enemy.melee_attack_hit = false
+	}
+	if !enemy.melee_attack_hit && enemy.attack_animation > 0 && enemy.attack_animation <= 0.30 {
+		enemy.melee_attack_hit = true
+		if abs_f32(game.player.position.x-enemy.position.x) <= config.attack_range &&
+		   abs_f32(game.player.position.y-enemy.position.y) <= config.collision_height/2+game.player.radius+22 {
+			apply_player_hit(
+				game,
+				enemy_index,
+				config.attack_damage,
+				sign_f32(game.player.position.x-enemy.position.x),
+				game.player.config.hit_knockback,
+			)
+		}
 	}
 }
 

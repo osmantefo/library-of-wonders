@@ -6,13 +6,16 @@ import rl "vendor:raylib"
 update_title_screen :: proc(game: ^Game_State) {
     if game.title_confirming_new_game {
         if rl.IsKeyPressed(.ESCAPE) {
+			play_game_sound(game, .UI_CLICK)
             game.title_confirming_new_game = false
             return
         }
         if rl.IsKeyPressed(.UP) || rl.IsKeyPressed(.W) || rl.IsKeyPressed(.DOWN) || rl.IsKeyPressed(.S) {
             game.title_confirm_choice = (game.title_confirm_choice + 1) % 2
+			play_game_sound(game, .UI_CLICK)
         }
         if rl.IsKeyPressed(.ENTER) || rl.IsKeyPressed(.SPACE) {
+			play_game_sound(game, .UI_CLICK)
             if game.title_confirm_choice == 0 {
                 game.title_confirming_new_game = false
                 if start_new_game(game) {
@@ -29,15 +32,19 @@ update_title_screen :: proc(game: ^Game_State) {
 
     if rl.IsKeyPressed(.UP) || rl.IsKeyPressed(.W) {
         game.title_choice = (game.title_choice + 3) % 4
+		play_game_sound(game, .UI_CLICK)
     }
     if rl.IsKeyPressed(.DOWN) || rl.IsKeyPressed(.S) {
         game.title_choice = (game.title_choice + 1) % 4
+		play_game_sound(game, .UI_CLICK)
     }
     if rl.IsKeyPressed(.ENTER) || rl.IsKeyPressed(.SPACE) {
+		play_game_sound(game, .UI_CLICK)
         switch game.title_choice {
         case 0:
             enter_library(game)
         case 1:
+			play_game_sound(game, .MENU_OPEN)
             game.title_confirming_new_game = true
             game.title_confirm_choice = 1
         case 2:
@@ -82,7 +89,7 @@ render_title_screen :: proc(game: ^Game_State) {
         rl.DrawRectangle(340, 230, 600, 260, rl.Color{18, 19, 39, 250})
         rl.DrawRectangleLinesEx({340, 230, 600, 260}, 3, COLOR_GOLD)
         ui_text(game.assets.ui_font, strings.clone_to_cstring("Start a New Game?", context.temp_allocator), 420, 270, 30, COLOR_GOLD)
-        ui_text(game.assets.ui_font, strings.clone_to_cstring("This will erase saved book and relic progress.", context.temp_allocator), 390, 320, 20, COLOR_TEXT)
+        ui_text(game.assets.ui_font, strings.clone_to_cstring("This will erase saved book and Fable progress.", context.temp_allocator), 390, 320, 20, COLOR_TEXT)
         options := [2]string{"Erase Progress", "Cancel"}
         for i in 0..<len(options) {
             color := COLOR_MUTED

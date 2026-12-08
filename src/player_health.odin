@@ -30,6 +30,7 @@ apply_player_hit :: proc(game: ^Game_State, source_enemy: int, damage: int, dire
 		player.last_hit_damage = actual_damage
 	}
 	player.hurt_time = 0.75
+	play_game_sound(game, .PLAYER_HURT)
 	player.invulnerability_time = 0.65
 	player.is_hurt = true
 	player.knockback_x = direction * force
@@ -40,6 +41,7 @@ apply_player_hit :: proc(game: ^Game_State, source_enemy: int, damage: int, dire
 		player.grounded = false
 	}
 	if player.health <= 0 {
+		play_game_sound(game, .PLAYER_DEATH)
 		player.action = .DEATH
 		player.action_time = 0
 		player.is_crouching = false
@@ -59,6 +61,7 @@ siphon_last_attacker :: proc(game: ^Game_State, defeated_enemy: int) {
 	previous_health := player.health
 	player.health = min_int(player.max_health, player.health+recovered)
 	if player.health > previous_health {
+		play_game_sound(game, .PLAYER_HEAL)
 		player.heal_time = 0.72
 		player.health_feedback = .HEAL
 		player.health_feedback_time = HEALTH_FEEDBACK_DURATION

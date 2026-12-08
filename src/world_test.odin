@@ -126,7 +126,10 @@ test_creature_animation_profiles_resolve_valid_clips :: proc(t: ^testing.T) {
 }
 
 @(test)
-test_nightborne_gifs_decode_as_full_frame_strips :: proc(t: ^testing.T) {
+test_nightborne_gifs_decode_as_transparent_frame_strips :: proc(t: ^testing.T) {
+	catalog := load_creature_catalog()
+	defer delete_creature_catalog(&catalog)
+	color_key := catalog[int(Creature_Type.NIGHTBORNE)].background_color_key
 	paths := [5]string{
 		"assets/texture/enemies/NightBorne/NightBorne_idle.gif",
 		"assets/texture/enemies/NightBorne/NightBorne_run.gif",
@@ -143,6 +146,12 @@ test_nightborne_gifs_decode_as_full_frame_strips :: proc(t: ^testing.T) {
 		testing.expect_value(t, frame_count, expected_frames[i])
 		testing.expect_value(t, image.width, 240)
 		testing.expect_value(t, image.height, 240)
+		image.height *= frame_count
+		apply_creature_animation_color_key(&image, color_key)
+		for frame in 0..<int(frame_count) {
+			background_pixel := rl.GetImageColor(image, 0, c.int(frame*240))
+			testing.expect_value(t, background_pixel.a, u8(0))
+		}
 		rl.UnloadImage(image)
 	}
 }
@@ -207,6 +216,7 @@ test_wizards_launch_distinct_ranged_fireballs :: proc(t: ^testing.T) {
 	boss_types := [2]Creature_Type{.EVIL_WIZARD, .EVIL_WIZARD_2}
 	for type_id in boss_types {
 		config := catalog[int(type_id)]
+		testing.expect_value(t, config.hits_to_kill, 4)
 		game := Game_State{
 			active_level = 1,
 			creature_catalog = catalog,
@@ -220,6 +230,7 @@ test_wizards_launch_distinct_ranged_fireballs :: proc(t: ^testing.T) {
 		}
 		update_boss_ai(&game, 0, 1.0/60, true, config, 300, 0)
 		testing.expect_value(t, game.level_run.enemies[0].boss_action, Boss_Action.WIZARD_FIREBALL)
+		testing.expect_value(t, game.level_run.enemies[0].boss_special_cooldown, 4.0)
 		update_boss_ai(&game, 0, 0.35, true, config, 300, 0)
 		testing.expect_value(t, game.level_run.projectile_count, 1)
 		testing.expect_value(t, game.level_run.projectiles[0].type_id, type_id)
@@ -401,10 +412,70 @@ test_level_checkpoints_activate_in_order :: proc(t: ^testing.T) {
 
 	testing.expect_value(t, game.level_run.checkpoint_x, 2240.0)
 	testing.expect_value(t, game.level_run.checkpoint_index, 1)
+	testing.expect_value(t, game.message, "Bookmark Reached")
 	game.player.position.x = 4300
 	activate_level_checkpoint(&game)
 	testing.expect_value(t, game.level_run.checkpoint_x, 4260.0)
 	testing.expect_value(t, game.level_run.checkpoint_index, 2)
+}
+
+@(test)
+test_music_switches_for_books_and_boss_chambers :: proc(t: ^testing.T) {
+	catalog := load_creature_catalog()
+	defer delete_creature_catalog(&catalog)
+	game := Game_State{screen = .LEVEL, active_level = 0, creature_catalog = catalog}
+	for level_id in 0..<BOOK_COUNT {
+		game.active_level = level_id
+		game.level_run.in_optional_room = false
+		testing.expect_value(t, game_music_for_state(game), Game_Music(level_id+1))
+	}
+
+	game.active_level = 1
+	game.level_run.in_optional_room = true
+	game.level_run.optional_room_cleared = false
+	game.level_run.enemy_count = 1
+	game.level_run.enemies[0] = Enemy{type_id = .EVIL_WIZARD, alive = true}
+	testing.expect_value(t, game_music_for_state(game), Game_Music.BOSS_BATTLE)
+	game.level_run.enemies[0].alive = false
+	testing.expect_value(t, game_music_for_state(game), Game_Music.BOOK_2)
+	game.screen = .LOBBY
+	testing.expect_value(t, game_music_for_state(game), Game_Music.LIBRARY)
+}
+
+@(test)
+test_nightborne_attacks_after_windup_and_faces_target :: proc(t: ^testing.T) {
+	catalog := load_creature_catalog()
+	defer delete_creature_catalog(&catalog)
+	player_config := load_player_config()
+	game := Game_State{
+		active_level = 4,
+		creature_catalog = catalog,
+		player = Player{position = {100, 100}, radius = player_config.radius, config = player_config, health = 100, max_health = 100, grounded = true},
+	}
+	config := catalog[int(Creature_Type.NIGHTBORNE)]
+	game.level_run.enemy_count = 1
+	game.level_run.enemies[0] = Enemy{type_id = .NIGHTBORNE, position = {100, 100}, aggressive = true, alive = true}
+	update_nightborne(&game, 0, 1.0/60, config, 0, true)
+	testing.expect_value(t, game.player.health, 100)
+	testing.expect_value(t, game.level_run.enemies[0].attack_animation, 0.62)
+
+	for frame in 0..<24 {
+		game.level_run.enemies[0].attack_animation = max_f32(0, game.level_run.enemies[0].attack_animation-1.0/60)
+		game.level_run.enemies[0].melee_cooldown = max_f32(0, game.level_run.enemies[0].melee_cooldown-1.0/60)
+		update_nightborne(&game, 0, 1.0/60, config, 0, true)
+	}
+	testing.expect(t, game.player.health < 100)
+	testing.expect_value(t, game.level_run.enemies[0].melee_attack_hit, true)
+	testing.expect_value(t, enemy_sprite_should_flip(true, config.sprite_facing_reversed), true)
+	testing.expect_value(t, enemy_sprite_should_flip(false, config.sprite_facing_reversed), false)
+}
+
+@(test)
+test_boss_sorcery_and_summon_audio_mapping :: proc(t: ^testing.T) {
+	testing.expect_value(t, boss_action_sound(.EVIL_WIZARD, .WIZARD_FIREBALL), Game_Sound.FIRE_CAST)
+	testing.expect_value(t, boss_action_sound(.EVIL_WIZARD_2, .WIZARD_FIREBALL), Game_Sound.DARK_CAST)
+	testing.expect_value(t, boss_action_sound(.BRINGER_OF_DEATH, .CAST), Game_Sound.DARK_CAST)
+	testing.expect_value(t, boss_action_sound(.UNDEAD_EXECUTIONER, .SUMMON), Game_Sound.DARK_CAST)
 }
 
 @(test)
@@ -539,11 +610,9 @@ test_ground_enemies_stop_before_pits_and_lower_shafts :: proc(t: ^testing.T) {
 }
 
 @(test)
-test_relic_details_are_hidden_until_book_clear :: proc(t: ^testing.T) {
-	progress := Book_Progress{relics_found = 1}
-	testing.expect_value(t, relic_information_available(progress), false)
-	progress.cleared = true
-	testing.expect_value(t, relic_information_available(progress), true)
+test_book_fable_status_tracks_written_scroll :: proc(t: ^testing.T) {
+	testing.expect_value(t, book_fable_status(Book_Progress{}), "Fable unwritten")
+	testing.expect_value(t, book_fable_status(Book_Progress{fable_written = true}), "Fable written")
 }
 
 @(test)
@@ -556,7 +625,7 @@ test_new_game_resets_saved_progression_state :: proc(t: ^testing.T) {
 	defer delete(game.world.books)
 	defer delete_enemy_rosters(&game.enemy_rosters)
 
-	game.progression.books[0] = Book_Progress{cleared = true, relics_found = 1, fable_written = true}
+	game.progression.books[0] = Book_Progress{cleared = true, fable_written = true}
 	game.progression.books[4] = Book_Progress{cleared = true}
 	game.world.books[0].completed = true
 	game.world.books[4].completed = true
@@ -564,7 +633,6 @@ test_new_game_resets_saved_progression_state :: proc(t: ^testing.T) {
 	reset_progression_state(&game)
 
 	testing.expect_value(t, game.progression.books[0].cleared, false)
-	testing.expect_value(t, game.progression.books[0].relics_found, 0)
 	testing.expect_value(t, game.progression.books[0].fable_written, false)
 	testing.expect_value(t, game.progression.books[4].cleared, false)
 	testing.expect_value(t, game.world.books[0].completed, false)
@@ -574,7 +642,7 @@ test_new_game_resets_saved_progression_state :: proc(t: ^testing.T) {
 @(test)
 test_progression_json_round_trip :: proc(t: ^testing.T) {
 	expected := Progression{}
-	expected.books[0] = Book_Progress{cleared = true, relics_found = 1, fable_written = true}
+	expected.books[0] = Book_Progress{cleared = true, fable_written = true}
 	expected.books[4] = Book_Progress{cleared = true}
 	data, marshal_error := json.marshal(expected, {pretty = true})
 	testing.expect(t, marshal_error == nil)
@@ -586,15 +654,13 @@ test_progression_json_round_trip :: proc(t: ^testing.T) {
 	actual: Progression
 	testing.expect_value(t, decode_progression(data, &actual), true)
 	testing.expect_value(t, actual.books[0].cleared, true)
-	testing.expect_value(t, actual.books[0].relics_found, 1)
 	testing.expect_value(t, actual.books[0].fable_written, true)
 	testing.expect_value(t, actual.books[4].cleared, true)
-	testing.expect_value(t, actual.books[4].relics_found, 0)
 	testing.expect_value(t, actual.books[4].fable_written, false)
 }
 
 @(test)
-test_clearing_level_without_relic_keeps_optional_relic_unfound :: proc(t: ^testing.T) {
+test_clearing_level_keeps_fable_unwritten_until_scroll_is_read :: proc(t: ^testing.T) {
 	config := load_player_config()
 	catalog := load_creature_catalog()
 	defer delete_creature_catalog(&catalog)
@@ -609,25 +675,7 @@ test_clearing_level_without_relic_keeps_optional_relic_unfound :: proc(t: ^testi
 
 	testing.expect_value(t, game.world.books[0].completed, true)
 	testing.expect_value(t, game.progression.books[0].cleared, true)
-	testing.expect_value(t, game.progression.books[0].relics_found, 0)
-}
-
-@(test)
-test_clearing_level_after_relic_pickup_records_it :: proc(t: ^testing.T) {
-	config := load_player_config()
-	catalog := load_creature_catalog()
-	defer delete_creature_catalog(&catalog)
-	game := new_game({}, config, catalog)
-	defer delete(game.world.rooms)
-	defer delete(game.world.books)
-	defer delete_enemy_rosters(&game.enemy_rosters)
-	game.active_level = 0
-	game.level_run.relic_collected = true
-
-	record_level_completion(&game)
-
-	testing.expect_value(t, game.progression.books[0].cleared, true)
-	testing.expect_value(t, game.progression.books[0].relics_found, 1)
+	testing.expect_value(t, game.progression.books[0].fable_written, false)
 }
 
 @(test)
@@ -1025,12 +1073,18 @@ test_halls_have_two_floors_and_open_books :: proc(t: ^testing.T) {
     defer delete(world.rooms)
     defer delete(world.books)
 
+	expected_stairs := HALL_STAIRS
+	expected_book_positions := HALL_BOOK_POSITIONS
+	testing.expect_value(t, world.rooms[0].floor_y[0], LIBRARY_FLOOR_Y)
+	testing.expect_value(t, LIBRARY_GROUND_OFFSET, f32(20))
     for hall in 0..<HALL_COUNT {
         room := world.rooms[hall + 1]
         testing.expect_value(t, room.floor_count, FLOOR_COUNT)
         testing.expect_value(t, room.book_count, BOOKS_PER_HALL)
         testing.expect(t, room.floor_y[0] > room.floor_y[1])
+		testing.expect_value(t, room.floor_y[0], LIBRARY_FLOOR_Y)
         testing.expect_value(t, len(room.stairs), 1)
+		testing.expect_value(t, room.stairs[0], expected_stairs[hall])
 
         for book_index in 0..<room.book_count {
             book := world.books[room.book_ids[book_index]]
@@ -1042,7 +1096,13 @@ test_halls_have_two_floors_and_open_books :: proc(t: ^testing.T) {
             } else {
                 testing.expect_value(t, book.floor_index, 1)
             }
-            testing.expect_value(t, book.position.y, room.floor_y[book.floor_index]-48)
+			testing.expect_value(t, book.position, expected_book_positions[hall][book_index])
+			player_y := room.floor_y[book.floor_index] - 13
+			testing.expect(
+				t,
+				distance_squared(book.position, {book.position.x, player_y}) <
+					LOBBY_BOOK_INTERACTION_DISTANCE*LOBBY_BOOK_INTERACTION_DISTANCE,
+			)
 
             @(test)
             test_six_books_map_to_the_ruins_and_cave_halls :: proc(t: ^testing.T) {

@@ -2,59 +2,59 @@
 	"books": [
 		{
 			"cleared": true,
-			"relics_found": 1
-		},
-		{
-			"cleared": true,
-			"relics_found": 0
+			"fable_written": true
 		},
 		{
 			"cleared": false,
-			"relics_found": 0
+			"fable_written": false
 		},
 		{
 			"cleared": false,
-			"relics_found": 0
+			"fable_written": false
 		},
 		{
 			"cleared": false,
-			"relics_found": 0
+			"fable_written": false
 		},
 		{
 			"cleared": false,
-			"relics_found": 0
+			"fable_written": false
 		},
 		{
 			"cleared": false,
-			"relics_found": 0
+			"fable_written": false
 		},
 		{
 			"cleared": false,
-			"relics_found": 0
+			"fable_written": false
 		},
 		{
 			"cleared": false,
-			"relics_found": 0
+			"fable_written": false
 		},
 		{
 			"cleared": false,
-			"relics_found": 0
+			"fable_written": false
 		},
 		{
 			"cleared": false,
-			"relics_found": 0
+			"fable_written": false
 		},
 		{
 			"cleared": false,
-			"relics_found": 0
+			"fable_written": false
 		},
 		{
 			"cleared": false,
-			"relics_found": 0
+			"fable_written": false
 		},
 		{
 			"cleared": false,
-			"relics_found": 0
+			"fable_written": false
+		},
+		{
+			"cleared": false,
+			"fable_written": false
 		}
 	]
 }

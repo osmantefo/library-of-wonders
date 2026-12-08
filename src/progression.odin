@@ -6,12 +6,10 @@ import "core:os"
 
 BOOK_COUNT :: HALL_COUNT * BOOKS_PER_HALL
 PROGRESSION_SLOT_COUNT :: 14
-FIRST_BOOK_RELIC_COUNT :: 1
 PROGRESSION_SAVE_PATH :: "save\\progression.json"
 
 Book_Progress :: struct {
 	cleared:      bool,
-	relics_found: int,
 	fable_written: bool,
 }
 
@@ -88,6 +86,9 @@ reset_progression_state :: proc(game: ^Game_State) {
 	}
 }
 
-relic_information_available :: proc(book: Book_Progress) -> bool {
-	return book.cleared
+book_fable_status :: proc(book: Book_Progress) -> string {
+	if book.fable_written {
+		return "Fable written"
+	}
+	return "Fable unwritten"
 }

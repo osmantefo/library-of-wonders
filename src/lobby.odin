@@ -6,6 +6,7 @@ import "core:strings"
 import rl "vendor:raylib"
 
 STAIR_INTERACTION_DISTANCE :: 58.0
+LOBBY_BOOK_INTERACTION_DISTANCE :: f32(110)
 LIBRARIAN_FRAME_WIDTH :: 231
 LIBRARIAN_FRAME_HEIGHT :: 190
 PLAYER_IDLE_VISIBLE_HEIGHT :: 47
@@ -38,7 +39,7 @@ Librarian :: struct {
 
 new_librarian :: proc(floor_y: f32) -> Librarian {
 	return Librarian{
-		position = {760, floor_y},
+		position = {760, floor_y+LIBRARY_GROUND_OFFSET},
 		idle_time = f32(rl.GetRandomValue(3, 6)),
 	}
 }
@@ -84,6 +85,7 @@ update_librarian :: proc(librarian: ^Librarian, dt: f32) {
 
 update_lobby :: proc(game: ^Game_State, dt: f32) {
     if rl.IsKeyPressed(.ESCAPE) {
+		play_game_sound(game, .MENU_OPEN)
         game.screen = .TITLE
         game.current_room = 0
         game.floor_index = 0
@@ -94,6 +96,7 @@ update_lobby :: proc(game: ^Game_State, dt: f32) {
     room := &game.world.rooms[game.current_room]
     update_player(&game.player, dt)
     resolve_room_bounds(&game.player, room^, game.floor_index)
+	update_player_footstep_audio(game, game.player.grounded)
 	if room.is_lobby {
 		update_librarian(&game.librarian, dt)
 	}
@@ -110,12 +113,14 @@ update_lobby :: proc(game: ^Game_State, dt: f32) {
     if nearest >= 0 && rl.IsKeyPressed(.E) {
         book := game.world.books[nearest]
         if book.unlocked {
+			play_game_sound(game, .UI_CLICK)
             game.lobby_return_position = game.player.position
             game.lobby_return_floor = game.floor_index
             start_level_run(game, book.level_id)
             return
         }
         set_message(game, "This book is sealed.")
+		play_game_sound(game, .UI_CLICK)
     } else if room.is_lobby && rl.IsKeyPressed(.E) && distance_squared(game.player.position, game.librarian.position) < STAIR_INTERACTION_DISTANCE*STAIR_INTERACTION_DISTANCE {
 		game.librarian.speech_index = int(rl.GetRandomValue(0, i32(len(LIBRARIAN_LINES)-1)))
 		game.librarian.speech_time = LIBRARIAN_SPEECH_DURATION
@@ -179,7 +184,7 @@ change_floor_at_stairs :: proc(game: ^Game_State, room: Room) -> bool {
 
 nearest_room_book :: proc(game: ^Game_State, room: Room, floor_index: int) -> int {
     nearest := -1
-    nearest_distance := f32(INTERACTION_DISTANCE * INTERACTION_DISTANCE)
+	nearest_distance := LOBBY_BOOK_INTERACTION_DISTANCE * LOBBY_BOOK_INTERACTION_DISTANCE
     for book_index in 0..<room.book_count {
         book_id := room.book_ids[book_index]
         book := game.world.books[book_id]
@@ -226,23 +231,20 @@ render_lobby :: proc(game: ^Game_State) {
 	if room.is_lobby {
 		rl.DrawRectangle(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT, rl.Color{13, 9, 28, 16})
 	}
-	rl.DrawRectangle(0, 64, WINDOW_WIDTH, 4, rl.Color{12, 11, 27, 150})
-	rl.DrawRectangle(0, WINDOW_HEIGHT - 64, WINDOW_WIDTH, 4, rl.Color{12, 11, 27, 150})
 
     for floor_index in 0..<room.floor_count {
-        floor_y := room.floor_y[floor_index]
-        rl.DrawRectangle(0, i32(floor_y), WINDOW_WIDTH, 16, rl.Color{45, 31, 48, 255})
-        rl.DrawRectangle(0, i32(floor_y), WINDOW_WIDTH, 4, rl.Color{135, 101, 85, 255})
-        rl.DrawLine(0, i32(floor_y + 16), WINDOW_WIDTH, i32(floor_y + 16), rl.Color{15, 11, 21, 255})
+		if floor_index == 1 {
+			render_second_floor_lip(background, room.floor_y[floor_index])
+		}
     }
 
     for stair_index in 0..<room.floor_count - 1 {
         render_staircase(room, stair_index)
     }
 	if room.is_lobby {
-		render_lobby_furniture(game.assets, room.floor_y[0])
+		render_lobby_furniture(game.assets, LIBRARY_BACKGROUND_GROUND_Y)
 	}
-    render_room_exits(room.floor_y[0], game.assets.ui_font)
+    render_room_exits(LIBRARY_BACKGROUND_GROUND_Y, game.assets.ui_font)
 
     for book_index in 0..<room.book_count {
         book_id := room.book_ids[book_index]
@@ -259,23 +261,34 @@ render_lobby :: proc(game: ^Game_State) {
     room_width := ui_text_width(game.assets.ui_font, room_name, 20)
     rl.DrawRectangle(0, 0, WINDOW_WIDTH, 64, rl.Color{12, 11, 27, 235})
     ui_text(game.assets.ui_font, strings.clone_to_cstring("THE GRAND ARCHIVE", context.temp_allocator), 22, 14, 24, COLOR_GOLD)
-    ui_text(game.assets.ui_font, room_name, i32(f32(WINDOW_WIDTH) - room_width - 24), 18, 20, COLOR_TEXT)
+	if room.is_lobby {
+		ui_text(game.assets.ui_font, room_name, i32(f32(WINDOW_WIDTH)-room_width-24), 18, 20, COLOR_TEXT)
+	} else {
+		name_box_width := min_f32(room_width+24, f32(WINDOW_WIDTH)-320)
+		name_box := rl.Rectangle{f32(WINDOW_WIDTH)-name_box_width-18, 12, name_box_width, 40}
+		render_lobby_label_box(game.assets.ui_font, room_name, name_box, 20, COLOR_TEXT)
+	}
 
     if room.is_lobby {
         ui_text(game.assets.ui_font, strings.clone_to_cstring("MAIN LOBBY  |  4 ROOMS", context.temp_allocator), 22, 77, 18, COLOR_ACCENT)
     } else {
-        ui_text(game.assets.ui_font, strings.clone_to_cstring(fmt.aprintf("HALL %d / %d  |  FLOOR %d / %d", game.current_room, HALL_COUNT, game.floor_index + 1, room.floor_count), context.temp_allocator), 22, 77, 18, COLOR_ACCENT)
+		floor_titles := [FLOOR_COUNT]string{"WELCOME ARCHIVE", "UPPER GALLERY"}
+		status := strings.clone_to_cstring(
+			fmt.aprintf("HALL %d / %d  |  FLOOR %d / %d  |  %s", game.current_room, HALL_COUNT, game.floor_index+1, room.floor_count, floor_titles[game.floor_index]),
+			context.temp_allocator,
+		)
+		status_width := min_f32(ui_text_width(game.assets.ui_font, status, 16)+24, f32(WINDOW_WIDTH)-44)
+		status_box := rl.Rectangle{22, 76, status_width, 38}
+		render_lobby_label_box(game.assets.ui_font, status, status_box, 16, COLOR_ACCENT)
     }
-    floor_titles := [FLOOR_COUNT]string{"WELCOME ARCHIVE", "UPPER GALLERY"}
-    ui_text(game.assets.ui_font, strings.clone_to_cstring(fmt.aprintf("FLOOR %d  |  %s", game.floor_index+1, floor_titles[game.floor_index]), context.temp_allocator), 22, 102, 16, COLOR_GOLD)
 
     rl.DrawRectangle(0, WINDOW_HEIGHT - 48, WINDOW_WIDTH, 48, rl.Color{12, 11, 27, 235})
     ui_text(game.assets.ui_font, strings.clone_to_cstring("Move: A/D or Arrows    Stairs: W/S or Up/Down    Book / Librarian: E    Main Menu: Esc", context.temp_allocator), 22, i32(WINDOW_HEIGHT - 33), 16, COLOR_MUTED)
 
     if game.message_time > 0 {
         width := ui_text_width(game.assets.ui_font, strings.clone_to_cstring(game.message, context.temp_allocator), 20)
-        rl.DrawRectangle(i32(WINDOW_WIDTH / 2 - width / 2 - 18), 108, i32(width + 36), 38, rl.Color{12, 11, 27, 230})
-        ui_text(game.assets.ui_font, strings.clone_to_cstring(game.message, context.temp_allocator), i32(f32(WINDOW_WIDTH) / 2 - width / 2), 117, 20, COLOR_TEXT)
+        rl.DrawRectangle(i32(WINDOW_WIDTH / 2 - width / 2 - 18), 124, i32(width + 36), 38, rl.Color{12, 11, 27, 230})
+        ui_text(game.assets.ui_font, strings.clone_to_cstring(game.message, context.temp_allocator), i32(f32(WINDOW_WIDTH) / 2 - width / 2), 133, 20, COLOR_TEXT)
     }
 
     if nearest_book >= 0 {
@@ -297,19 +310,63 @@ render_lobby :: proc(game: ^Game_State) {
 
 render_staircase :: proc(room: Room, stair_index: int) {
     stair := room.stairs[stair_index]
-    lower_y := room.floor_y[stair_index]
+	lower_y := room.floor_y[stair_index] + LIBRARY_GROUND_OFFSET
     upper_y := room.floor_y[stair_index + 1]
-    step_count := 10
+	step_count := 16
     step_width := abs_f32(stair.upper_x - stair.lower_x) / f32(step_count)
     step_height := (lower_y - upper_y) / f32(step_count)
 
+	if stair.upper_x < stair.lower_x {
+		rl.DrawTriangle(
+			{stair.lower_x, lower_y},
+			{stair.upper_x, upper_y},
+			{stair.lower_x, upper_y},
+			rl.Color{36, 27, 30, 255},
+		)
+	} else {
+		rl.DrawTriangle(
+			{stair.lower_x, lower_y},
+			{stair.upper_x, upper_y},
+			{stair.upper_x, lower_y},
+			rl.Color{36, 27, 30, 255},
+		)
+	}
+
     for step in 0..<step_count {
-        progress := f32(step)
-        x := stair.lower_x + (stair.upper_x - stair.lower_x) * progress / f32(step_count)
-        y := lower_y - progress * step_height
-        rl.DrawRectangleRec({x, y - step_height, step_width + 2, step_height + 3}, rl.Color{70, 61, 91, 255})
-        rl.DrawRectangleLinesEx({x, y - step_height, step_width + 2, step_height + 3}, 2, rl.Color{117, 105, 145, 255})
+		progress := f32(step+1)
+		x := stair.lower_x + (stair.upper_x-stair.lower_x)*progress/f32(step_count)
+		y := lower_y - progress*step_height
+		step_x := x
+		if stair.upper_x > stair.lower_x {
+			step_x -= step_width
+		}
+		step_bounds := rl.Rectangle{step_x, y, step_width+2, step_height+1}
+		rl.DrawRectangleRec(step_bounds, rl.Color{67, 45, 37, 255})
+		rl.DrawRectangle(i32(step_x), i32(y), i32(step_width+2), 3, rl.Color{158, 112, 67, 255})
+		rl.DrawLine(i32(step_x), i32(y+3), i32(step_x+step_width+1), i32(y+3), rl.Color{31, 24, 28, 255})
     }
+
+	rail_offset := f32(-13)
+	rl.DrawLine(
+		i32(stair.lower_x),
+		i32(lower_y+rail_offset),
+		i32(stair.upper_x),
+		i32(upper_y+rail_offset),
+		rl.Color{103, 70, 47, 255},
+	)
+	rl.DrawLine(
+		i32(stair.lower_x),
+		i32(lower_y+rail_offset-2),
+		i32(stair.upper_x),
+		i32(upper_y+rail_offset-2),
+		rl.Color{196, 146, 86, 255},
+	)
+	for post_index in 0..<5 {
+		progress := f32(post_index)/4
+		post_x := stair.lower_x + (stair.upper_x-stair.lower_x)*progress
+		post_y := lower_y - (lower_y-upper_y)*progress
+		rl.DrawLine(i32(post_x), i32(post_y+rail_offset-2), i32(post_x), i32(post_y+2), rl.Color{104, 71, 48, 255})
+	}
 }
 
 render_room_exits :: proc(ground_floor_y: f32, font: rl.Font) {
@@ -384,59 +441,56 @@ render_librarian :: proc(librarian: Librarian, assets: Game_Assets, player_rende
 }
 
 render_book :: proc(game: ^Game_State, book: Book_Entrance, near: bool) {
-    color := COLOR_GOLD
-    if !book.unlocked {
-        color = COLOR_LOCKED
-    }
-    if book.completed {
-        color = rl.Color{114, 230, 154, 255}
-    }
-
-	row_y := f32(book.id / BOOKS_PER_HALL)*TINY_LIBRARY_BOOK_COLOR_ROW_HEIGHT
-	source_x := TINY_LIBRARY_BOOK_CLOSED_SOURCE_X
+	row_y := f32(book.id/BOOKS_PER_HALL)*TINY_LIBRARY_BOOK_COLOR_ROW_HEIGHT
+	item_config := game.assets.level_item_config
+	source_y := row_y + item_config.scroll_closed_source_y
 	width := f32(32)
 	height := f32(32)
 	pulse := f32(0.5+0.5*math.sin(f32(rl.GetTime())*3+f32(book.id)))
 	if near {
-		source_x = TINY_LIBRARY_BOOK_OPEN_SOURCE_X
+		source_y = row_y + item_config.scroll_open_source_y
 		width = 38
 		height = 38
 	}
-	alpha := u8(28+pulse*24)
+	alpha := u8(16+pulse*18)
 	if near {
-		alpha = u8(62+pulse*42)
+		alpha = u8(34+pulse*28)
 	}
 	rl.DrawCircleV(
-		{book.position.x, book.position.y-height/2},
-		22+pulse*4,
-		rl.Color{244, 191, 92, alpha},
+		book.position,
+		17+pulse*4,
+		rl.Color{255, 205, 117, alpha},
 	)
 	source := rl.Rectangle{
-		source_x,
-		row_y,
-		TINY_LIBRARY_BOOK_FRAME_SIZE,
-		TINY_LIBRARY_BOOK_FRAME_SIZE,
+		item_config.scroll_source_x,
+		source_y,
+		item_config.scroll_source_width,
+		item_config.scroll_source_height,
 	}
 	destination := rl.Rectangle{
 		book.position.x-width/2,
-		book.position.y-height,
+		book.position.y-height/2,
 		width,
 		height,
 	}
-	tint := rl.WHITE
+	tint := rl.Color{255, u8(236+pulse*19), u8(199+pulse*38), 255}
+	if !book.unlocked {
+		tint = rl.Color{175, 168, 158, 255}
+	}
 	if book.completed {
 		tint = rl.Color{184, 255, 201, 255}
 	}
 	rl.DrawTexturePro(game.assets.tiny_library_assets, source, destination, {0, 0}, 0, tint)
-	rl.DrawCircleLines(i32(book.position.x), i32(book.position.y-height/2), 23+pulse*2, color)
+	shine_x := book.position.x+5+math.sin(f32(rl.GetTime())*5+f32(book.id))*7
+	shine_y := book.position.y-height/2+5+math.sin(f32(rl.GetTime())*3+f32(book.id))*3
+	rl.DrawCircleV({shine_x, shine_y}, 2+pulse, rl.Color{255, 248, 208, u8(65+pulse*90)})
 	if near {
 		render_book_title_box(game, book, width, height)
 	}
 
-    if book.id == 0 && book.completed && relic_information_available(game.progression.books[book.id]) {
-        found := game.progression.books[book.id].relics_found
-        label := fmt.aprintf("Secret relic: %d / %d", found, FIRST_BOOK_RELIC_COUNT)
-        ui_text(game.assets.ui_font, strings.clone_to_cstring(label, context.temp_allocator), i32(book.position.x - 56), i32(book.position.y + 35), 13, COLOR_ACCENT)
+	if book.completed {
+		label := book_fable_status(game.progression.books[book.id])
+		ui_text(game.assets.ui_font, strings.clone_to_cstring(label, context.temp_allocator), i32(book.position.x-52), i32(book.position.y+height/2+5), 13, COLOR_ACCENT)
     }
 
 }
@@ -447,10 +501,11 @@ render_book_title_box :: proc(game: ^Game_State, book: Book_Entrance, book_width
 	box_width := clamp_f32(text_width+24, 164, 252)
 	box_height := f32(34)
 	box_x := clamp_f32(book.position.x-box_width/2, 8, WINDOW_WIDTH-box_width-8)
-	box_y := book.position.y-book_height-box_height-12
+	book_top := book.position.y-book_height/2
+	box_y := book_top-box_height-12
 	panel := rl.Rectangle{box_x, box_y, box_width, box_height}
 	rl.DrawRectangleRec(panel, rl.Color{12, 9, 23, 235})
 	rl.DrawRectangleLinesEx(panel, 2, rl.Color{230, 190, 108, 255})
-	rl.DrawLine(i32(book.position.x), i32(box_y+box_height), i32(book.position.x), i32(book.position.y-book_height), rl.Color{230, 190, 108, 230})
+	rl.DrawLine(i32(book.position.x), i32(box_y+box_height), i32(book.position.x), i32(book_top), rl.Color{230, 190, 108, 230})
 	ui_text(game.assets.ui_font, text, i32(box_x+12), i32(box_y+9), 16, rl.Color{255, 240, 205, 255})
 }

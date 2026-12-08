@@ -23,7 +23,7 @@ main :: proc() {
     for !rl.WindowShouldClose() && !game.should_quit {
         dt := rl.GetFrameTime()
         update_game(&game, dt)
-        update_game_audio(game.assets)
+        update_game_audio(&game)
 
         rl.BeginDrawing()
         rl.ClearBackground(COLOR_BACKGROUND)
